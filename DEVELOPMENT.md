@@ -117,6 +117,13 @@ tools/build-core.sh both
   Без системной Java Gradle нужен `JAVA_HOME` на JBR:
   `/Applications/Android Studio.app/Contents/jbr/Contents/Home`. Падение оставляет в корне
   `hs_err_pid*.log` с переменными окружения — он в `.gitignore`.
+- Исключённое из VPN приложение может само привязать сокет к VPN-сети или к `tun0`
+  (`SO_BINDTODEVICE`), и маршрутизация Android ему не мешает. Поэтому `tun-in` строит не Xray, а
+  защищённый стек из Yumi 2.2.1 (`core-xray/tun`, `yumi.StartWithGuard`): про каждое TCP- и
+  UDP-соединение он спрашивает `SplitTunnelUidPolicy`, чьё оно (`getConnectionOwnerUid`), и
+  пропускает только приложения, которым место в туннеле. Без этого RKNHardering узнаёт IP выхода
+  сервера ([#1](https://github.com/QJEqq/avaca/issues/1)). Слушатели на `127.0.0.1` (SOCKS OpenFlux,
+  проверочный `probe-in`) — только с паролем: на телефоне loopback доступен всем приложениям.
 - Новое приложение в Play сразу получает ключи подписи от Google. Свой ключ ставится вместо них
   до первого выпуска: «Защищено Google Play» → «Защита Google Play» → управление подписанием →
   «Изменить ключ» (см. `tools/play-export-key.sh`).

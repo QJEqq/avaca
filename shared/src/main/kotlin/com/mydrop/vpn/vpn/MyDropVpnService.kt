@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
@@ -142,16 +143,10 @@ class MyDropVpnService : VpnService() {
          *
          * Names rather than UIDs because `VpnService.Builder` speaks packages; excluding one
          * package of a shared UID excludes the whole UID, which is the point for `com.android.phone`
-         * and the reason `com.google.android.iwlan` is not here.
+         * and the reason `com.google.android.iwlan` is not here. Kept with the UID policy, which
+         * has to refuse the same packages inside the core.
          */
-        private val ALWAYS_OUTSIDE_THE_TUNNEL = listOf(
-            // AID_RADIO (1001): telephony, the SIM toolkit, the telephony providers and the IMS
-            // media stack all share it.
-            "com.android.phone",
-            // The vendor IMS service on Tensor Pixels — an ordinary application UID, so it is not
-            // covered by the line above. Absent on other hardware, which costs one refused rule.
-            "com.shannon.imsservice",
-        )
+        private val ALWAYS_OUTSIDE_THE_TUNNEL = SplitTunnelUidPolicy.ALWAYS_OUTSIDE_PACKAGES
 
         private val _state = MutableStateFlow<VpnState>(VpnState.Disconnected)
         val state: StateFlow<VpnState> = _state.asStateFlow()
@@ -366,6 +361,12 @@ class MyDropVpnService : VpnService() {
      * a reload the core has nothing to do with — see [tunnelFor].
      */
     private var tunAppRules: Pair<SplitTunnelMode, Set<String>>? = null
+
+    /**
+     * The same rules as UIDs, for the core to ask about every connection entering the tunnel.
+     * Built with the descriptor and dropped with it, so the two never disagree.
+     */
+    private var tunUidPolicy: SplitTunnelUidPolicy? = null
 
     /** Polls the core's byte counters; see [startTrafficPolling] for why polling at all. */
     private var trafficJob: Job? = null
@@ -710,6 +711,8 @@ class MyDropVpnService : VpnService() {
                     // the ordinary path — where the rules have not changed — this hands back the
                     // same descriptor either way.
                     val descriptor = tunnelFor()
+                    val uidPolicy = tunUidPolicy
+                        ?: throw IllegalStateException("the tunnel has no per-app policy")
 
                     // openflux is a local SOCKS engine that the config's socks-outbound dials at
                     // 127.0.0.1:1080. It has to be listening before xray starts, and its carrier
@@ -722,7 +725,13 @@ class MyDropVpnService : VpnService() {
                     }
 
                     val startedAt = SystemClock.elapsedRealtime()
-                    XrayCore.start(config, descriptor.fd, pinnedTag, ::protectSocket)
+                    XrayCore.start(
+                        config,
+                        descriptor.fd,
+                        pinnedTag,
+                        ::protectSocket,
+                        uidPolicy::allowConnection,
+                    )
                     logs.trace(
                         NATIVE_TAG,
                         "core start took ${SystemClock.elapsedRealtime() - startedAt}ms " +
@@ -816,6 +825,7 @@ class MyDropVpnService : VpnService() {
         runCatching { tunDescriptor?.close() }
         tunDescriptor = null
         tunAppRules = null
+        tunUidPolicy = null
 
         carriedUploadBytes = 0
         carriedDownloadBytes = 0
@@ -1243,6 +1253,7 @@ class MyDropVpnService : VpnService() {
      */
     private fun resetCoreNetwork() {
         val descriptor = tunDescriptor ?: return
+        val uidPolicy = tunUidPolicy ?: return
         val config = runningConfig ?: return
         scope.launch {
             tunnelLock.withLock {
@@ -1266,6 +1277,7 @@ class MyDropVpnService : VpnService() {
                             descriptor.fd,
                             config.pinnedTag,
                             ::protectSocket,
+                            uidPolicy::allowConnection,
                         )
                     }.exceptionOrNull()
                     if (failure != null) {
@@ -1337,7 +1349,7 @@ class MyDropVpnService : VpnService() {
         val settings = (application as MyDropApplication).container.settings.value
         val wanted = settings.splitTunnelMode to settings.splitTunnelPackages
         val existing = tunDescriptor ?: return establishTunnel()
-        if (wanted == tunAppRules) return existing
+        if (wanted == tunAppRules && tunUidPolicy != null) return existing
 
         logs.trace(NATIVE_TAG, "per-app rules changed, rebuilding the interface")
         // Established before the old one is closed rather than after. `establish` replaces this
@@ -1396,14 +1408,17 @@ class MyDropVpnService : VpnService() {
         // rule the settings screen shows as in force was never handed to the platform at all. The
         // journal cannot show the fault either way, because correctly excluded traffic never
         // reaches the tunnel to be logged; a count is the only evidence there is.
+        val alwaysOutside = (ALWAYS_OUTSIDE_THE_TUNNEL + packageName).toSet()
         var refused = 0
+        var allowed = 0
         when (settings.splitTunnelMode) {
             SplitTunnelMode.Off -> Unit
             // An allow-list with nothing in it does not mean "allow nothing" to VpnService — it
             // means everything, because a list it never receives is a list it never applies. The
             // screen promises the opposite, so an empty selection is left as the mode being off.
-            SplitTunnelMode.AllowList -> settings.splitTunnelPackages.sorted().forEach {
-                if (runCatching { builder.addAllowedApplication(it) }.isFailure) refused++
+            // The app and telephony are never let in, even when listed: see below.
+            SplitTunnelMode.AllowList -> (settings.splitTunnelPackages - alwaysOutside).sorted().forEach {
+                if (runCatching { builder.addAllowedApplication(it) }.isFailure) refused++ else allowed++
             }
             SplitTunnelMode.BlockList -> settings.splitTunnelPackages.sorted().forEach {
                 if (runCatching { builder.addDisallowedApplication(it) }.isFailure) refused++
@@ -1443,15 +1458,32 @@ class MyDropVpnService : VpnService() {
         // probes would otherwise be routed into a tunnel that is still coming up, and the speed
         // test would measure the phone's own connection rather than the server it is rating.
         //
-        // All of it skipped in allow-list mode, because the two lists cannot be mixed — Android
-        // throws `UnsupportedOperationException` from `addDisallowedApplication` once
-        // `addAllowedApplication` has been called. Nothing is lost by skipping: in that mode a
-        // package is inside the tunnel only if the user put it there.
-        if (settings.splitTunnelMode != SplitTunnelMode.AllowList) {
-            (ALWAYS_OUTSIDE_THE_TUNNEL + packageName).forEach {
+        // Skipped only under an allow-list VpnService actually received, because the two lists
+        // cannot be mixed — Android throws `UnsupportedOperationException` from
+        // `addDisallowedApplication` once `addAllowedApplication` has been called — and nothing is
+        // lost there: a package is inside the tunnel only if the user put it there. An allow-list
+        // that came to nothing (empty, or every package in it uninstalled) is the mode being off,
+        // and needs these exclusions as much as any other mode. It used to skip them too, and the
+        // app and telephony then rode the tunnel with everything else (found in GXUser7/yumi#12).
+        val allowListActive = settings.splitTunnelMode == SplitTunnelMode.AllowList && allowed > 0
+        if (!allowListActive) {
+            alwaysOutside.forEach {
                 runCatching { builder.addDisallowedApplication(it) }
             }
         }
+
+        // The same rules again as UIDs, for the core to apply to every connection that reaches the
+        // tunnel — the ones the routing above was meant to keep out included. An app kept out can
+        // still bind a socket to the VPN network or to tun0 and push packets in, and without this
+        // the server carried them and showed it its exit address (QJEqq/avaca#1).
+        val uidPolicy = SplitTunnelUidPolicy.create(
+            settings = settings,
+            packageUidResolver = ::resolvePackageUid,
+            sdkInt = Build.VERSION.SDK_INT,
+            myUid = Process.myUid(),
+            ownPackageName = packageName,
+            ownerUidResolver = ::resolveConnectionOwnerUid,
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
 
@@ -1459,8 +1491,26 @@ class MyDropVpnService : VpnService() {
             ?: throw IllegalStateException(strings.get(R.string.error_establish_null))
         tunDescriptor = descriptor
         tunAppRules = settings.splitTunnelMode to settings.splitTunnelPackages
+        tunUidPolicy = uidPolicy
         return descriptor
     }
+
+    private fun resolvePackageUid(name: String): Int? = runCatching {
+        packageManager.getApplicationInfo(name, 0).uid
+    }.getOrNull()
+
+    /**
+     * The application owning the socket behind a connection the core received, or -1 when the
+     * platform cannot tell — or will not: it answers -1 for a UID this VPN does not apply to, which
+     * is exactly an app kept out of the tunnel. Android 10 and later only; -1 before that, where
+     * the policy does not ask.
+     */
+    private fun resolveConnectionOwnerUid(proto: Int, src: InetSocketAddress, dst: InetSocketAddress): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            connectivityManager.getConnectionOwnerUid(proto, src, dst)
+        } else {
+            -1
+        }
 
     /**
      * Excludes a socket the core opened from the tunnel the core is serving.

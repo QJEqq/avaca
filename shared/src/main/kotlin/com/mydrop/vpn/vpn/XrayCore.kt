@@ -5,6 +5,7 @@ import com.mydrop.vpn.core.model.LogEntry
 import com.mydrop.vpn.core.model.ProbeTargets
 import com.mydrop.vpn.xray.yumi.Logger
 import com.mydrop.vpn.xray.yumi.Protector
+import com.mydrop.vpn.xray.yumi.TrafficGuard
 import com.mydrop.vpn.xray.yumi.Yumi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -175,9 +176,9 @@ object XrayCore {
         get() = runCatching { Yumi.activeOutbound() }.getOrDefault("")
 
     /**
-     * @param tunFd the descriptor from `VpnService.Builder.establish()`. Unlike sing-box, Xray does
-     *   not dup it — `AndroidTun` takes the number as given, its `Close()` is empty, and gVisor's
-     *   fd-based endpoint closes nothing either. So the caller keeps the `ParcelFileDescriptor` open
+     * @param tunFd the descriptor from `VpnService.Builder.establish()`. Unlike sing-box, the core
+     *   does not dup it — the guarded stack (`core-xray/tun`) takes the number as given and never
+     *   closes it, and gVisor's fd-based endpoint closes nothing either. So the caller keeps the `ParcelFileDescriptor` open
      *   for as long as the core runs and is the one that closes it, and the same descriptor can be
      *   handed to a second [start] after a [stop] without rebuilding the tunnel — which is what
      *   makes a network handover cost a core restart rather than a visible reconnect.
@@ -188,9 +189,30 @@ object XrayCore {
      * @param protect excludes a socket from the tunnel; returning false fails that dial rather than
      *   letting it loop back into the tunnel it came from and hang with no error anywhere. Called
      *   from Go, on whatever thread opened the socket.
+     * @param allowConnection decides, for every TCP SYN and UDP flow entering the tunnel, whether
+     *   it may be carried — see [SplitTunnelUidPolicy]. Called from Go on the stack's threads.
+     *   Anything it throws answers false: gobind leaves a pending JNI exception uncleared on a
+     *   callback that returns a boolean, so nothing may escape it.
      */
-    fun start(config: String, tunFd: Int, pinnedTag: String, protect: (Int) -> Boolean) {
-        Yumi.start(config, tunFd.toLong(), pinnedTag, Protector { fd -> protect(fd.toInt()) })
+    fun start(
+        config: String,
+        tunFd: Int,
+        pinnedTag: String,
+        protect: (Int) -> Boolean,
+        allowConnection: (proto: Int, srcIP: ByteArray, srcPort: Int, dstIP: ByteArray, dstPort: Int) -> Boolean,
+    ) {
+        val guard = TrafficGuard { proto, srcIP, srcPort, dstIP, dstPort ->
+            runCatching {
+                allowConnection(proto.toInt(), srcIP, srcPort.toInt(), dstIP, dstPort.toInt())
+            }.getOrDefault(false)
+        }
+        Yumi.startWithGuard(
+            config,
+            tunFd.toLong(),
+            pinnedTag,
+            Protector { fd -> runCatching { protect(fd.toInt()) }.getOrDefault(false) },
+            guard,
+        )
     }
 
     /** Safe when nothing is running, because Android will call it that way. */

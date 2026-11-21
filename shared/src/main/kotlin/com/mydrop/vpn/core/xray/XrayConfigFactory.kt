@@ -4,6 +4,7 @@ import com.mydrop.vpn.core.model.StorePolicy
 import com.mydrop.vpn.core.model.AppSettings
 import com.mydrop.vpn.core.model.CustomRules
 import com.mydrop.vpn.core.model.LogLevel
+import com.mydrop.vpn.core.model.OpenfluxSocks
 import com.mydrop.vpn.core.model.ProbeEndpoint
 import com.mydrop.vpn.core.model.ProxyNode
 import com.mydrop.vpn.core.model.dialed
@@ -412,9 +413,10 @@ object XrayConfigFactory {
      * Everything that described the interface has moved to the Kotlin side; what is left is the one
      * number the core cannot derive from a descriptor it was simply handed.
      *
-     * The descriptor itself is not in this document either. Xray reads it from the environment
-     * variable `xray.tun.fd` while the inbound is being constructed
-     * (`proxy/tun/tun_android.go:27`), which the binding sets before the config is parsed.
+     * The descriptor itself is not in this document either, and the core never builds this inbound
+     * itself: the binding takes it out of the parsed document and builds the guarded stack from
+     * `core-xray/tun` in its place, around the descriptor it was handed (`yumi.StartWithGuard`). The
+     * settings here — MTU, sniffing — are carried over to it as written.
      */
     private fun buildTunInbound(settings: AppSettings): JsonObject = buildJsonObject {
         put("tag", TUN_TAG)
@@ -426,8 +428,8 @@ object XrayConfigFactory {
             // rejected with "permission denied" before anything else is even looked at.
             //
             // The value itself does nothing here. The interface already exists: it was created by
-            // `VpnService.Builder` and handed over as a descriptor, and `AndroidTun` never consults
-            // this field. It matters only on the platforms where the core creates the device.
+            // `VpnService.Builder` and handed over as a descriptor, and the guarded stack never
+            // consults this field. It matters only on the platforms where the core creates the device.
             put("name", "tun0")
             put("mtu", settings.mtu)
             // Deliberately absent: autoOutboundsInterface. See the class comment — leaving it empty
@@ -661,11 +663,19 @@ object XrayConfigFactory {
             }
         }
 
+        // The engine's loopback listener demands these, so no other app on the phone can use it
+        // as a proxy; see OpenfluxSocks.
         is ProxySettings.Openflux -> buildJsonObject {
             putJsonArray("servers") {
                 addJsonObject {
-                    put("address", "127.0.0.1")
-                    put("port", 1080)
+                    put("address", OpenfluxSocks.HOST)
+                    put("port", OpenfluxSocks.PORT)
+                    putJsonArray("users") {
+                        addJsonObject {
+                            put("user", OpenfluxSocks.username)
+                            put("pass", OpenfluxSocks.password)
+                        }
+                    }
                 }
             }
         }
@@ -1312,6 +1322,26 @@ object XrayConfigFactory {
                 // With the operator's resolvers in charge there is no resolver of this app's to
                 // treat specially: their queries ride the tunnel, as in the document they came from.
                 if (plan?.dns != null) operatorDnsRules(settings) else dnsRules(settings)
+
+                // Loopback arriving from the tunnel is dropped before any rule can send it on. The
+                // rules above match only the core's own lookups, so this is the first word on
+                // anything an application sent.
+                //
+                // No route puts a packet for 127.0.0.0/8 or ::1 into a VpnService, so one that
+                // arrives here was injected on purpose — by a socket bound to the VPN network or to
+                // tun0 itself. Sent `direct`, freedom would dial it from this app's own process,
+                // straight into the listeners the app keeps on loopback: the OpenFlux engine and
+                // the probe. Only from the tunnel inbound; nothing of the app's own addresses
+                // loopback through the core. QJEqq/avaca#1, after GXUser7/yumi#12.
+                addJsonObject {
+                    put("type", "field")
+                    putJsonArray("inboundTag") { add(TUN_TAG) }
+                    putJsonArray("ip") {
+                        add("127.0.0.0/8")
+                        add("::1/128")
+                    }
+                    put("outboundTag", BLOCK_TAG)
+                }
 
                 // Unconditional, and that is the difference between a setting and a trapdoor.
                 //

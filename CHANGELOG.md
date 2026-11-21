@@ -1,6 +1,25 @@
 # Changelog
 
-## 1.0.2 — не выпущена
+## 1.0.3 — не выпущена
+
+- Раздельное туннелирование больше не выдаёт IP сервера приложениям вне туннеля
+  ([#1](https://github.com/QJEqq/avaca/issues/1)). Исключённое приложение могло привязать сокет к
+  VPN-сети или прямо к `tun0`, и ядро пропускало его трафик через сервер — так RKNHardering узнавал
+  адрес выхода. Теперь ядро на входе в `tun0` проверяет, чьё каждое TCP- и UDP-соединение
+  (`ConnectivityManager.getConnectionOwnerUid`, Android 10+), и пропускает только приложения, которым
+  место в туннеле; на ICMP-пинги туннель не отвечает. Защита перенесена из Yumi 2.2.1
+  ([GXUser7/yumi#12](https://github.com/GXUser7/yumi/issues/12)).
+- Локальный SOCKS5 движка OpenFlux (`127.0.0.1:1080`) требует логин и пароль, которые знает только
+  Avaca: раньше через него любое приложение на телефоне могло выйти в интернет через канал.
+- Трафик из туннеля на `127.0.0.0/8` и `::1` отбрасывается.
+- «Только выбранные приложения» с пустым списком больше не пускает в туннель саму Avaca и телефонию.
+
+Split tunnelling no longer reveals the server's exit IP to apps kept out of the tunnel (#1): the core
+checks which app owns every connection entering `tun0` and carries only the ones that belong there
+(ported from Yumi 2.2.1). OpenFlux's local SOCKS5 now requires credentials, loopback is dropped from
+the tunnel, and an empty allow-list no longer puts Avaca itself and telephony in the tunnel.
+
+## 1.0.2 — не выпущена (только во внутреннем тесте Google Play)
 
 - Сборка для Google Play (flavour `play`): раздельное туннелирование по приложениям с иконкой, без
   прямого запроса про батарею, без HTTP/SOCKS5 без TLS и без блокировки рекламы; перед первым

@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,10 +31,14 @@ import (
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/features/routing"
 	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/infra/conf/serial"
+	xtun "github.com/xtls/xray-core/proxy/tun"
 	"github.com/xtls/xray-core/transport/internet"
+
+	"github.com/GXUser7/yumi/core-xray/tun"
 
 	// Registers every protocol, transport and app with the core's factory tables. Without this
 	// blank import the library links and starts, and then refuses every outbound in the config
@@ -481,7 +484,26 @@ func measureOne(running *core.Instance, tag string, probeURL string, timeout tim
 	return elapsed
 }
 
-// Start brings the core up on the given configuration.
+// TrafficGuard decides whether a connection entering the tunnel may be carried at all.
+//
+// Excluding an application from a VpnService is routing and nothing more. An excluded application
+// can still put packets into the tunnel on purpose — bind a socket to the VPN's Network, or
+// SO_BINDTODEVICE it to tun0 — and those packets reach the core like any other. Carried through
+// the server, they tell that application the address the server exits from, which is exactly how
+// detectors such as RKNHardering name a VPN's IP from outside the tunnel. So the core asks, for
+// every TCP SYN and every UDP flow, which application owns the socket, and carries only what the
+// VpnService was configured to carry.
+//
+// Implemented in Kotlin, where ConnectivityManager.getConnectionOwnerUid lives. The implementation
+// must catch everything and answer false: gobind does not clear a pending JNI exception on a
+// callback that returns bool.
+type TrafficGuard interface {
+	AllowConnection(proto int, srcIP []byte, srcPort int, dstIP []byte, dstPort int) bool
+}
+
+// Start brings the core up on the given configuration, carrying every connection the tunnel
+// receives. The app itself always starts through StartWithGuard; this stays for callers that have
+// no policy to apply.
 //
 // tunFd is the descriptor from VpnService.Builder.establish(). Ownership stays with the app: the
 // core reads and writes it but never closes it, and closing it here would take the tunnel down
@@ -493,6 +515,20 @@ func measureOne(running *core.Instance, tag string, probeURL string, timeout tim
 // through a server nobody chose. Empty leaves the balancer to its own strategy, which is only
 // right when the configuration has no balancer at all.
 func Start(configJSON string, tunFd int, pinnedTag string, p Protector) error {
+	return startCore(configJSON, tunFd, pinnedTag, p, nil)
+}
+
+// StartWithGuard is Start with every connection entering the tunnel vetted by guard first.
+//
+// The configuration's `tun-in` inbound is taken out before the core is built and replaced by the
+// guarded stack in core-xray/tun (ported from Yumi 2.2.1, GXUser7/yumi#12). It asks guard before
+// answering a TCP SYN and before forwarding a UDP flow — DNS on every packet — and drops ICMP echo,
+// so a probe from outside the tunnel gets neither a connection nor a reply.
+func StartWithGuard(configJSON string, tunFd int, pinnedTag string, p Protector, guard TrafficGuard) error {
+	return startCore(configJSON, tunFd, pinnedTag, p, guard)
+}
+
+func startCore(configJSON string, tunFd int, pinnedTag string, p Protector, guard TrafficGuard) error {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -508,17 +544,29 @@ func Start(configJSON string, tunFd int, pinnedTag string, p Protector) error {
 	protector = p
 	protectorMu.Unlock()
 
-	// The TUN inbound reads this while it is being constructed, which happens inside core.New —
-	// so it has to be set before the config is turned into an instance, not before Start.
-	//
-	// The normalized spelling is used rather than the literal "xray.tun.fd": NewEnvFlag looks both
-	// up (common/platform/platform.go:36-39), and a variable name containing dots is the kind of
-	// thing that works until something in the chain decides otherwise.
-	os.Setenv(platform.NormalizeEnvName(platform.TunFdKey), strconv.Itoa(tunFd))
-
 	config, err := serial.LoadJSONConfig(strings.NewReader(configJSON))
 	if err != nil {
 		return err
+	}
+
+	// The tunnel inbound is built here, around the descriptor itself, rather than by the core from
+	// the document: Xray's own `tun` inbound reads the descriptor from the environment and carries
+	// whatever arrives on it. Its settings (MTU, sniffing) are kept as the document wrote them.
+	tunInbound, err := takeTunInbound(config)
+	if err != nil {
+		return err
+	}
+	tunConfig := &xtun.Config{}
+	if settings := tunInbound.GetProxySettings(); settings != nil {
+		message, err := settings.GetInstance()
+		if err != nil {
+			return err
+		}
+		parsed, ok := message.(*xtun.Config)
+		if !ok {
+			return errors.New("the tun-in inbound does not carry tun settings")
+		}
+		tunConfig = parsed
 	}
 
 	// Read off the built configuration rather than passed in from Kotlin. The list has to describe
@@ -539,6 +587,25 @@ func Start(configJSON string, tunFd int, pinnedTag string, p Protector) error {
 		_ = started.Close()
 		return errors.New("no outbound tagged " + pinnedTag + " in this configuration")
 	}
+
+	created, err := core.CreateObject(started, &tun.GuardedConfig{
+		Tag:              tunInbound.GetTag(),
+		ReceiverSettings: tunInbound.GetReceiverSettings(),
+		ProxySettings:    tunInbound.GetProxySettings(),
+		TunConfig:        tunConfig,
+		TunFD:            tunFd,
+		Guard:            tun.NormalizeTrafficGuard(guard),
+	})
+	if err != nil {
+		_ = started.Close()
+		return err
+	}
+	tunHandler, ok := created.(inbound.Handler)
+	if !ok {
+		_ = started.Close()
+		return errors.New("the guarded tunnel is not an inbound handler")
+	}
+
 	// Pinned before the inbound starts reading the tunnel, not after. Android hands the tunnel a
 	// burst of DNS and reconnects the moment it comes up; anything dispatched in between went
 	// through the balancer unpinned — to a random server of the whole subscription — and a UDP
@@ -578,8 +645,51 @@ func Start(configJSON string, tunFd int, pinnedTag string, p Protector) error {
 		}
 	}
 
+	// Added last, to a core that is running and pinned: the manager starts a handler it is given
+	// while running, and from that moment the stack reads the descriptor. Nothing arrives earlier
+	// to be dispatched unpinned.
+	manager, ok := started.GetFeature(inbound.ManagerType()).(inbound.Manager)
+	if !ok || manager == nil {
+		_ = started.Close()
+		return errors.New("the running configuration has no inbound manager")
+	}
+	if err := manager.AddHandler(context.Background(), tunHandler); err != nil {
+		_ = started.Close()
+		return err
+	}
+
 	instance = started
 	return nil
+}
+
+// takeTunInbound removes the one tunnel inbound from config and returns it.
+//
+// Matched by tag or by settings type, so a document that renamed the inbound is still caught: a
+// tunnel inbound left in the document would be built by the core itself, unguarded, next to the
+// guarded one.
+func takeTunInbound(config *core.Config) (*core.InboundHandlerConfig, error) {
+	var found *core.InboundHandlerConfig
+	kept := make([]*core.InboundHandlerConfig, 0, len(config.Inbound))
+	for _, candidate := range config.Inbound {
+		if candidate == nil {
+			continue
+		}
+		isTun := candidate.GetTag() == "tun-in" ||
+			(candidate.GetProxySettings() != nil && candidate.GetProxySettings().GetType() == "xray.proxy.tun.Config")
+		if !isTun {
+			kept = append(kept, candidate)
+			continue
+		}
+		if found != nil {
+			return nil, errors.New("configuration has more than one tunnel inbound")
+		}
+		found = candidate
+	}
+	if found == nil {
+		return nil, errors.New("configuration has no tun-in inbound")
+	}
+	config.Inbound = kept
+	return found, nil
 }
 
 // Stop tears the core down. Safe to call when nothing is running, because Android will call it

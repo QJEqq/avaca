@@ -1,6 +1,7 @@
 package com.mydrop.vpn.vpn
 
 import android.util.Log
+import com.mydrop.vpn.core.model.OpenfluxSocks
 import com.mydrop.vpn.xray.mobile.Mobile
 import com.mydrop.vpn.xray.mobile.NetworkBinder
 import kotlinx.coroutines.CoroutineScope
@@ -18,7 +19,8 @@ import kotlinx.coroutines.launch
  * The Kotlin face of the OpenFlux engine — the sibling of [XrayCore].
  *
  * OpenFlux is a second gomobile core (bound under `com.mydrop.vpn.xray.mobile`). Where Xray owns
- * the TUN and routes everything, this engine is only a local SOCKS5 server on 127.0.0.1:1080: it
+ * the TUN and routes everything, this engine is only a local SOCKS5 server on 127.0.0.1:1080 (with
+ * a password since QJEqq/avaca#1 — see [OpenfluxSocks]): it
  * digs a tunnel to the exit through whatever carriers the `openflux://` link names (plain `direct`
  * TCP, the anonymous `boards`/`avito` carriers, or a signed-in document such as yandex/mailru),
  * and hands each connection out over SOCKS. Xray then reaches it as an ordinary `socks` outbound.
@@ -37,9 +39,6 @@ import kotlinx.coroutines.launch
 object OpenfluxCore {
 
     private const val TAG = "OpenfluxCore"
-
-    /** Where the engine listens — the same address XrayConfigFactory points the socks outbound at. */
-    private const val SOCKS_ADDRESS = "127.0.0.1:1080"
 
     /** One page the engine is waiting on: the user must open it to sign in or pass a check. */
     data class Prompt(
@@ -92,9 +91,16 @@ object OpenfluxCore {
                 if (!protect(fd.toInt())) throw Exception("openflux: protect($fd) refused")
             }
         })
-        val error = Mobile.startSocksLink(link, SOCKS_ADDRESS)
+        // With credentials: an open SOCKS5 on loopback is usable by every app on the phone,
+        // including the ones kept out of the tunnel. See OpenfluxSocks.
+        val error = Mobile.startSocksLinkAuth(
+            link,
+            OpenfluxSocks.ADDRESS,
+            OpenfluxSocks.username,
+            OpenfluxSocks.password,
+        )
         if (error.isNotEmpty()) throw IllegalStateException(error)
-        Log.i(TAG, "engine up on $SOCKS_ADDRESS")
+        Log.i(TAG, "engine up on ${OpenfluxSocks.ADDRESS}")
         startPromptWatcher()
     }
 
