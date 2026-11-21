@@ -1,5 +1,6 @@
 package com.mydrop.vpn.ui.screens.apps
 
+import com.mydrop.vpn.core.model.StorePolicy
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import androidx.compose.foundation.Image
@@ -83,6 +84,15 @@ fun SplitTunnelScreen(
                 )
             },
         )
+
+        if (StorePolicy.play) {
+            Text(
+                text = stringResource(R.string.split_tunnel_play_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),

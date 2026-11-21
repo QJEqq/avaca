@@ -103,7 +103,7 @@ Check with `apksigner verify --print-certs avaca-*.apk`.
 git clone --recurse-submodules https://github.com/QJEqq/avaca.git
 cd avaca
 tools/build-core.sh            # the core → shared/libs/avacacore.aar (needs Go, gomobile, an NDK)
-./gradlew :app:assembleDebug
+./gradlew :app:assembleGithubDebug
 ```
 
 Without Go, take the prebuilt `avacacore-<version>.aar` from a release and put it at `shared/libs/avacacore.aar`.

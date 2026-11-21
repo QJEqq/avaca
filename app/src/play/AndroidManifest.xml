@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Google Play build. Two permissions go, because Play allows neither for a VPN client:
+  - QUERY_ALL_PACKAGES: VPN is not among the permitted uses, and a request is refused when a
+    narrower visibility does the job. Split tunnelling sees the apps with a launcher icon instead.
+  - REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: VPN is not among the accepted cases for asking directly.
+    Settings opens the system's battery optimisation list instead, which needs no permission.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:node="remove" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+</manifest>

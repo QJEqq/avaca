@@ -34,3 +34,6 @@ AGENTS.md
 CODEX.md
 VPN_DISCONNECTION_ANALYSIS.md
 FIXES_DESCRIPTION.md
+
+# Падение JVM пишет сюда дамп с переменными окружения.
+hs_err_pid*.log

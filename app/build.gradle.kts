@@ -26,6 +26,16 @@ val signingProperties: Properties? = File(signingDir, "keystore.properties")
     .takeIf { it.isFile }
     ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
+/*
+ * The upload key for Google Play, beside the release key. Play holds the release key itself (handed
+ * over once through PEPK, so GitHub and Play builds share one signature) and accepts uploads signed
+ * with this one. A separate key, because a leaked upload key can be reset by Google and a leaked
+ * app signing key cannot. Absent, the Play bundle is simply left unsigned.
+ */
+val uploadProperties: Properties? = File(signingDir, "upload.properties")
+    .takeIf { it.isFile }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -43,29 +53,46 @@ android {
         applicationId = "app.avaca.vpn"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
         // ABI selection lives in `splits.abi` below; the two cannot both be set.
     }
 
     signingConfigs {
-        if (signingProperties != null) {
-            create("release") {
-                // `storeFile` is recorded as an absolute path by whichever machine created it,
-                // so it points at that machine and nowhere else. When it is not there, the
-                // keystore sitting beside keystore.properties is the one that was meant — which
-                // is what makes the credentials directory movable at all.
-                storeFile = File(signingProperties.getProperty("storeFile")).let { recorded ->
-                    if (recorded.isFile) recorded else File(signingDir, recorded.name)
-                }
-                storePassword = signingProperties.getProperty("storePassword")
-                keyAlias = signingProperties.getProperty("keyAlias")
-                keyPassword = signingProperties.getProperty("keyPassword")
-                // AGP drops v1 by itself here: minSdk 26 is above the API 24 where v2 landed, so
-                // the JAR-signing scheme would only add weight and install time.
-                enableV2Signing = true
-                enableV3Signing = true
+        fun fromProperties(name: String, properties: Properties) = create(name) {
+            // `storeFile` is recorded as an absolute path by whichever machine created it, so it
+            // points at that machine and nowhere else. When it is not there, the keystore sitting
+            // beside the properties file is the one that was meant — which is what makes the
+            // credentials directory movable at all.
+            storeFile = File(properties.getProperty("storeFile")).let { recorded ->
+                if (recorded.isFile) recorded else File(signingDir, recorded.name)
             }
+            storePassword = properties.getProperty("storePassword")
+            keyAlias = properties.getProperty("keyAlias")
+            keyPassword = properties.getProperty("keyPassword")
+            // AGP drops v1 by itself here: minSdk 26 is above the API 24 where v2 landed, so the
+            // JAR-signing scheme would only add weight and install time.
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+        signingProperties?.let { fromProperties("release", it) }
+        uploadProperties?.let { fromProperties("upload", it) }
+    }
+
+    // Two stores, one app: the same id and the same signature in the hands of the user. The Play
+    // build leaves out what Play's policies forbid a VPN client — see StorePolicy and
+    // src/play/AndroidManifest.xml. Release signing is per flavour: the GitHub APKs with the
+    // release key, the Play bundle with the upload key.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            isDefault = true
+            signingConfig = signingConfigs.findByName("release")
+        }
+        create("play") {
+            dimension = "store"
+            signingConfig = signingConfigs.findByName("upload")
         }
     }
 
@@ -81,7 +108,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.findByName("release")
+            // Signed per flavour, above: a signing config here would win over the flavour's.
         }
     }
 
@@ -98,7 +125,9 @@ android {
     // APK would make every user carry a second copy of the core they cannot run.
     splits {
         abi {
-            isEnable = true
+            // APKs only: a bundle is split per device by Play itself, and AGP refuses to build one
+            // while APK splits are on (issuetracker.google.com/402800800).
+            isEnable = gradle.startParameter.taskNames.none { it.contains("bundle", ignoreCase = true) }
             reset()
             include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = false
@@ -108,6 +137,12 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        // The core is built for ARM only (tools/build-core.sh), but AndroidX brings x86 libraries
+        // of its own. In a bundle they would make Play offer Avaca to x86 devices, where it has no
+        // libgojni.so to load. The APK splits above leave them out already; a bundle has no splits.
+        jniLibs {
+            excludes += setOf("**/x86/**", "**/x86_64/**")
         }
     }
 }

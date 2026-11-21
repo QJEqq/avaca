@@ -525,4 +525,12 @@
     <string name="sort_latency">По пингу</string>
     <string name="sort_name">По имени</string>
     <string name="sort_protocol">По протоколу</string>
+    <string name="vpn_disclosure_title">Как Avaca маршрутизирует трафик</string>
+    <string name="vpn_disclosure_body">Avaca создаёт VPN-соединение Android (VpnService), чтобы направить трафик телефона через серверы из ваших подписок по правилам маршрутизации, которые задали вы или ваш провайдер.\n\nСодержимое трафика приложение не читает, не сохраняет и никому не передаёт. Своего сервера у Avaca нет: разработчик не получает никаких данных.\n\nПри обновлении подписки её серверу отправляются случайный идентификатор установки, версия Android и модель телефона — по ним провайдер считает устройства.</string>
+    <string name="vpn_disclosure_accept">Принять</string>
+    <string name="vpn_disclosure_privacy">Политика конфиденциальности</string>
+    <string name="settings_background">Работа в фоне</string>
+    <string name="settings_background_unrestricted">Без ограничений батареи</string>
+    <string name="settings_background_restricted">Система может останавливать туннель во сне. Откройте список и разрешите Avaca</string>
+    <string name="split_tunnel_play_note">В версии из Google Play в списке только приложения с иконкой.</string>
 </resources>

@@ -39,7 +39,7 @@
 git clone --recurse-submodules https://github.com/QJEqq/avaca.git
 cd avaca
 tools/build-core.sh            # arm64-v8a; `both` — ещё и armeabi-v7a, для релиза
-./gradlew :app:assembleDebug   # app/build/outputs/apk/debug/
+./gradlew :app:assembleGithubDebug   # app/build/outputs/apk/github/debug/
 ```
 
 Без Go: скачать `avacacore-<версия>.aar` из релиза и положить в `shared/libs/avacacore.aar`.
@@ -58,14 +58,33 @@ Compose.
 CI (`.github/workflows/build.yml`) собирает ядро, гоняет тесты, проверяет сгенерированные
 конфигурации настоящим Xray той же версии (`xray run -test`) и собирает debug-APK.
 
+## Две сборки: GitHub и Google Play
+
+Один id (`app.avaca.vpn`) и одна подпись у пользователя, два flavour:
+
+| | `github` (по умолчанию) | `play` |
+| --- | --- | --- |
+| Раздельное туннелирование | все приложения (`QUERY_ALL_PACKAGES`) | только с иконкой (`<queries>` по LAUNCHER) |
+| Исключение из оптимизации батареи | системный запрос при первом запуске | строка в Настройках → Поведение открывает системный список |
+| HTTP и SOCKS5 без TLS | есть | нет: политика VpnService требует шифровать трафик до сервера |
+| Блокировка рекламы | есть | нет: политика запрещает вмешиваться в рекламу других приложений |
+| Раскрытие перед первым подключением | нет | «Как Avaca маршрутизирует трафик» |
+
+Отличия — в `app/src/play/` (манифест и `play_store_build`) и в `StorePolicy` (`shared`).
+OpenFlux в Play-сборке работает: его SOCKS идёт к движку на `127.0.0.1`, наружу трафик уходит
+зашифрованным. Тексты и графика карточки — `fastlane/metadata/android/<язык>/` (их же читают
+F-Droid и IzzyOnDroid).
+
 ## Релиз
 
-Ключ подписи лежит вне репозитория, по умолчанию в `~/.avaca-signing/`:
+Ключи подписи лежат вне репозитория, по умолчанию в `~/.avaca-signing/`:
 
 | Файл | Что внутри |
 | --- | --- |
-| `avaca-release.jks` | ключ RSA-4096, PKCS12 |
+| `avaca-release.jks` | ключ подписи приложения: им подписаны APK на GitHub, его же Play получает через PEPK (`tools/play-export-key.sh`) |
 | `keystore.properties` | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` |
+| `avaca-upload.jks`, `upload.properties` | ключ загрузки: им подписан AAB для Play |
+| `upload_certificate.pem` | сертификат ключа загрузки для Play Console |
 
 Другое место — `-Pavaca.signingDir=…` или `AVACA_SIGNING_DIR=…`. **Ключ невосстановим**: Android
 узнаёт приложение по подписи, без ключа обновить установленную Avaca нельзя. Нужна резервная копия
@@ -73,8 +92,8 @@ CI (`.github/workflows/build.yml`) собирает ядро, гоняет те�
 
 ```bash
 tools/build-core.sh both
-./gradlew :app:assembleRelease       # app/build/outputs/apk/release/
-./gradlew :app:bundleRelease         # .aab для Google Play
+./gradlew :app:assembleGithubRelease   # APK для GitHub: app/build/outputs/apk/github/release/
+./gradlew :app:bundlePlayRelease       # AAB для Google Play: app/build/outputs/bundle/playRelease/
 ```
 
 В релиз на GitHub кладутся APK для обеих архитектур, `avacacore-<версия>.aar` и `SHA256SUMS.txt`;
@@ -92,3 +111,12 @@ tools/build-core.sh both
   Android 11+, обращается к `net.zoneCache` через `//go:linkname` (см. `tools/build-core.sh`).
 - NDK 30 изредка падает (crash clang) на `golang.org/x/mobile/internal/mobileinit` при нехватке
   памяти; повторный запуск `tools/build-core.sh` проходит.
+- JBR 25 из Android Studio на Intel-Mac дважды падал в R8 (SIGSEGV в сборщике мусора — и с G1,
+  и с ParallelGC). Сборка без JIT-компилятора C2 прошла:
+  `./gradlew "-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8" :app:bundlePlayRelease`.
+  Без системной Java Gradle нужен `JAVA_HOME` на JBR:
+  `/Applications/Android Studio.app/Contents/jbr/Contents/Home`. Падение оставляет в корне
+  `hs_err_pid*.log` с переменными окружения — он в `.gitignore`.
+- Новое приложение в Play сразу получает ключи подписи от Google. Свой ключ ставится вместо них
+  до первого выпуска: «Защищено Google Play» → «Защита Google Play» → управление подписанием →
+  «Изменить ключ» (см. `tools/play-export-key.sh`).

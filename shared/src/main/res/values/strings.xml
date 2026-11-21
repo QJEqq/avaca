@@ -527,4 +527,12 @@
     <string name="sort_latency">By ping</string>
     <string name="sort_name">By name</string>
     <string name="sort_protocol">By protocol</string>
+    <string name="vpn_disclosure_title">How Avaca routes traffic</string>
+    <string name="vpn_disclosure_body">Avaca creates an Android VPN connection (VpnService) to route the phone\'s traffic through the servers of your subscriptions, by routing rules set by you or your provider.\n\nThe app does not read, store or pass on the content of that traffic. Avaca has no server of its own: the developer receives no data.\n\nWhen a subscription updates, its server receives a random install identifier, the Android version and the phone model, which providers use to count devices.</string>
+    <string name="vpn_disclosure_accept">Accept</string>
+    <string name="vpn_disclosure_privacy">Privacy policy</string>
+    <string name="settings_background">Background work</string>
+    <string name="settings_background_unrestricted">Not restricted by battery optimisation</string>
+    <string name="settings_background_restricted">The system may pause the tunnel while the phone sleeps. Open the list and allow Avaca</string>
+    <string name="split_tunnel_play_note">In the Google Play version the list shows apps with a launcher icon only.</string>
 </resources>

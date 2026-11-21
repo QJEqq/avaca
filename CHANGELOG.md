@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.2 — не выпущена
+
+- Сборка для Google Play (flavour `play`): раздельное туннелирование по приложениям с иконкой, без
+  прямого запроса про батарею, без HTTP/SOCKS5 без TLS и без блокировки рекламы; перед первым
+  подключением — экран «Как Avaca маршрутизирует трафик». Сборка для GitHub (`github`) не изменилась.
+- Настройки → Поведение → «Работа в фоне»: открывает системный список оптимизации батареи.
+
+A Google Play build (`play` flavour) alongside the unchanged GitHub one, and a Settings row that opens
+the system battery optimisation list.
+
 ## 1.0.1 — 2026-11-18
 
 - Полные исходники в теге: в 1.0.0 правило `logs/` из `.gitignore` Yumi не пустило в репозиторий

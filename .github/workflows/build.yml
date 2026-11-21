@@ -90,7 +90,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest
+        run: ./gradlew :shared:testDebugUnitTest :app:testGithubDebugUnitTest
 
       - name: Check the generated configurations against the real core
         run: |
@@ -137,11 +137,11 @@ jobs:
           done
           echo "the core accepted all ${#configs[@]}"
 
-      - name: Assemble debug
-        run: ./gradlew :app:assembleDebug
+      - name: Assemble debug, both stores
+        run: ./gradlew :app:assembleGithubDebug :app:assemblePlayDebug
 
       - uses: actions/upload-artifact@v4
         with:
           name: avaca-debug-apks
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/*/debug/*.apk
           if-no-files-found: error

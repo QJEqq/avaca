@@ -1,5 +1,6 @@
 package com.mydrop.vpn.core.xray
 
+import com.mydrop.vpn.core.model.StorePolicy
 import com.mydrop.vpn.core.model.AppSettings
 import com.mydrop.vpn.core.model.CustomRules
 import com.mydrop.vpn.core.model.LogLevel
@@ -145,6 +146,15 @@ object XrayConfigFactory {
             // outbound registry (`infra/conf/xray.go`) rather than from memory: `tuic` and
             // `anytls` do not appear anywhere in the tree, and there is no `proxy/ssh`.
             else -> return node.protocol.label
+        }
+        // The Google Play build carries no unencrypted hop to a server: Play's VpnService policy
+        // wants traffic encrypted to the tunnel's far end. With TLS on top they stay. OpenFlux is
+        // another settings type — its SOCKS hop is the engine on 127.0.0.1.
+        if (StorePolicy.play &&
+            (node.settings is ProxySettings.Http || node.settings is ProxySettings.Socks) &&
+            node.tls?.enabled != true
+        ) {
+            return "${node.protocol.label} without TLS"
         }
         // Shadowsocks plugins — obfs, v2ray-plugin and the rest — have no client-side
         // implementation in Xray at all, and the difference is not cosmetic: a server expecting an
@@ -1406,7 +1416,8 @@ object XrayConfigFactory {
                     }
                 }
 
-                if (settings.blockAds && geoAvailable) {
+                // Never in the Play build, whatever a restored setting says: see StorePolicy.
+                if (settings.blockAds && geoAvailable && !StorePolicy.play) {
                     addJsonObject {
                         put("type", "field")
                         putJsonArray("domain") { add("geosite:category-ads-all") }

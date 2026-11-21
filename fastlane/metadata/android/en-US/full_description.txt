@@ -1,0 +1,33 @@
+Avaca is an open-source traffic router on the Xray core. It routes the device's traffic through proxy servers you add — from your provider's subscription, a link or a QR code — by your routing rules.
+
+Avaca does not sell or provide VPN services or servers: you need your own server or a provider's subscription. Use the app in accordance with the laws of your country.
+
+8 XRAY PROTOCOLS + OPENFLUX
+• VLESS (REALITY, XTLS Vision) · VMess · Trojan · Shadowsocks (AEAD and 2022) · Hysteria2 (QUIC) · WireGuard · SOCKS5 and HTTP over TLS.
+• OpenFlux — a built-in additional transport; your provider issues its channels.
+• TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP and mKCP transports; uTLS fingerprints, certificate pinning.
+• Provider JSON configs are used as written: the outbound, chains, routing and DNS.
+
+SUBSCRIPTIONS
+• Share links, base64 lists and Xray JSON documents; added from a link, a QR code or an avaca:// link.
+• The provider's announcement, traffic and expiry, profile page and support.
+• Automatic subscription updates, a fallback subscription URL.
+
+ROUTING
+• Routing modes and your own rules: via the server, direct or block — for domains, IPs and subnets.
+• Per-app routing.
+• DNS over HTTPS, LAN bypass, QUIC off.
+
+RESILIENCE
+• Automatic failover to a working server, and back to the chosen one.
+• Server latency checks.
+
+DESIGN
+• Two designs: Avaca (graphite and sand) and Git (black, a planet of dots).
+• Seven app icons, a quick settings tile.
+
+HOW IT WORKS
+To route the device's traffic, Avaca uses Android's system VpnService: traffic goes through servers you chose, by rules set by you or your provider. The app does not read, store or pass on the content of that traffic. No analytics, ads or accounts; the developer receives no data.
+
+Source code (GPL-3.0): https://github.com/QJEqq/avaca
+Privacy policy: https://github.com/QJEqq/avaca/blob/main/PRIVACY.md

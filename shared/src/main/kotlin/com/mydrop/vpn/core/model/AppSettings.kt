@@ -310,4 +310,6 @@ data class AppSettings(
      * would turn one question into nagging.
      */
     val batteryPromptShown: Boolean = false,
+    /** Whether the VPN disclosure was accepted; asked before the first connection in the Play build. */
+    val vpnDisclosureAccepted: Boolean = false,
 )

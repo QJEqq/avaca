@@ -1,5 +1,6 @@
 package com.mydrop.vpn
 
+import com.mydrop.vpn.core.model.StorePolicy
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -152,6 +153,9 @@ class MainActivity : ComponentActivity() {
      * asking again on every launch would be the app arguing with them.
      */
     private fun askToIgnoreBatteryOptimisationsOnce() {
+        // Play allows the direct request only where Doze breaks the core function, and VPN is not
+        // among its cases; the Play build points to the system list from Settings instead.
+        if (StorePolicy.play) return
         val container = (application as MyDropApplication).container
         if (container.settings.value.batteryPromptShown) return
 

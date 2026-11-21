@@ -103,7 +103,7 @@ B2:D5:DF:F5:85:47:AD:58:05:C9:46:23:D3:88:3A:5F:C6:53:02:C2:B1:B5:EE:14:5F:ED:39
 git clone --recurse-submodules https://github.com/QJEqq/avaca.git
 cd avaca
 tools/build-core.sh            # ядро → shared/libs/avacacore.aar (нужны Go, gomobile, NDK)
-./gradlew :app:assembleDebug
+./gradlew :app:assembleGithubDebug
 ```
 
 Без Go можно взять готовое ядро `avacacore-<версия>.aar` из релиза и положить в `shared/libs/avacacore.aar`.

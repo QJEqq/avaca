@@ -1,5 +1,9 @@
 package com.mydrop.vpn.ui.screens.settings
 
+import com.mydrop.vpn.core.model.StorePolicy
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.os.PowerManager
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
@@ -267,12 +271,16 @@ fun SettingsScreen(
                     checked = settings.bypassLan,
                     onCheckedChange = { onUpdate { s -> s.copy(bypassLan = it) } },
                 )
-                SwitchRow(
-                    title = stringResource(R.string.settings_block_ads),
-                    subtitle = stringResource(R.string.settings_block_ads_subtitle),
-                    checked = settings.blockAds,
-                    onCheckedChange = { onUpdate { s -> s.copy(blockAds = it) } },
-                )
+                // Not in the Play build: Play's VpnService policy forbids blocking or otherwise
+                // interfering with ads in other apps.
+                if (!StorePolicy.play) {
+                    SwitchRow(
+                        title = stringResource(R.string.settings_block_ads),
+                        subtitle = stringResource(R.string.settings_block_ads_subtitle),
+                        checked = settings.blockAds,
+                        onCheckedChange = { onUpdate { s -> s.copy(blockAds = it) } },
+                    )
+                }
                 SwitchRow(
                     title = stringResource(R.string.settings_block_quic),
                     subtitle = stringResource(R.string.settings_block_quic_subtitle),
@@ -415,6 +423,7 @@ fun SettingsScreen(
                     checked = settings.autoConnectOnBoot,
                     onCheckedChange = { onUpdate { s -> s.copy(autoConnectOnBoot = it) } },
                 )
+                BackgroundRow()
                 SwitchRow(
                     title = stringResource(R.string.settings_fastest),
                     subtitle = stringResource(R.string.settings_fastest_subtitle),
@@ -1099,6 +1108,35 @@ private fun QuickTileRow() {
     )
 }
 
+/**
+ * Whether the system may pause the tunnel in Doze, and the way to the list where that is lifted.
+ * Re-read on return, since the answer is given in the system's own screen.
+ */
+@Composable
+private fun BackgroundRow() {
+    val context = LocalContext.current
+    val power = remember { context.getSystemService(PowerManager::class.java) }
+    var unrestricted by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        unrestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == true
+        onPauseOrDispose { }
+    }
+    NavigationRow(
+        title = stringResource(R.string.settings_background),
+        subtitle = stringResource(
+            if (unrestricted) R.string.settings_background_unrestricted else R.string.settings_background_restricted,
+        ),
+        icon = Icons.Rounded.BatteryChargingFull,
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                )
+            }
+        },
+    )
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun requestQuickTile(context: Context) {
     runCatching {
@@ -1113,4 +1151,3 @@ private fun requestQuickTile(context: Context) {
     }
 }
 
-/** The project's channel: builds and announcements. */

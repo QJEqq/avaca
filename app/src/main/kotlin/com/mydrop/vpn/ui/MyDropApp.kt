@@ -1,5 +1,7 @@
 package com.mydrop.vpn.ui
 
+import com.mydrop.vpn.ui.components.VpnDisclosureDialog
+import com.mydrop.vpn.core.model.StorePolicy
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -81,6 +83,15 @@ fun MyDropApp(viewModel: MainViewModel) {
     }
 
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
+    var disclosing by rememberSaveable { mutableStateOf(false) }
+    // The Play build asks first, once: what the VPN does and what leaves the phone.
+    val toggleConnection: () -> Unit = {
+        if (StorePolicy.play && !state.settings.vpnDisclosureAccepted && !state.vpnState.isActive) {
+            disclosing = true
+        } else {
+            viewModel.toggleConnection()
+        }
+    }
 
     val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
     val openfluxPrompt by viewModel.openfluxPrompt.collectAsStateWithLifecycle()
@@ -109,7 +120,7 @@ fun MyDropApp(viewModel: MainViewModel) {
                 if (state.settings.appDesign == AppDesign.Git) {
                     GitHomeScreen(
                         state = state,
-                        onToggleConnection = viewModel::toggleConnection,
+                        onToggleConnection = toggleConnection,
                         onSelect = viewModel::selectNode,
                         onPing = viewModel::pingNode,
                         onPingGroup = viewModel::pingNodes,
@@ -126,7 +137,7 @@ fun MyDropApp(viewModel: MainViewModel) {
                 } else {
                     HomeScreen(
                         state = state,
-                        onToggleConnection = viewModel::toggleConnection,
+                        onToggleConnection = toggleConnection,
                         onSelect = viewModel::selectNode,
                         onPing = viewModel::pingNode,
                         onPingGroup = viewModel::pingNodes,
@@ -262,6 +273,17 @@ fun MyDropApp(viewModel: MainViewModel) {
                 showAddSheet = false
                 navController.navigate(Routes.SCAN)
             },
+        )
+    }
+
+    if (disclosing) {
+        VpnDisclosureDialog(
+            onAccept = {
+                disclosing = false
+                viewModel.updateSettings { it.copy(vpnDisclosureAccepted = true) }
+                viewModel.toggleConnection()
+            },
+            onDismiss = { disclosing = false },
         )
     }
 
