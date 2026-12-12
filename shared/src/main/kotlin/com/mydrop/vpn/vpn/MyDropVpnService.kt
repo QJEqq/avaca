@@ -58,13 +58,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Owns the platform tunnel and the Xray core.
@@ -307,26 +305,10 @@ class MyDropVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
-     * Serialises everything that brings the core up or down. Two taps in the server list used to
-     * race two startTunnel coroutines through the same fields; whichever finished last decided
-     * which server the UI claimed to be on.
+     * Serialises everything that brings the core up or down, drops the requests that newer ones
+     * have overtaken, and ends a start that a newer one is waiting for. See [ConnectQueue].
      */
-    private val tunnelLock = Mutex()
-
-    /**
-     * Which connect request is the current one. Every call to [startTunnel] takes the next number
-     * and keeps it; a queued call whose number is no longer the latest has been superseded and
-     * gives up its turn.
-     *
-     * The lock alone was not enough. It serialises the requests, which is what stops two of them
-     * corrupting each other's fields — but serialising a hundred taps means performing a hundred
-     * switches. A monkey test settled it: taps stopped at 17:57:53 and the tunnel went on moving
-     * between servers by itself until 17:58:01, eight seconds of the screen naming countries
-     * nobody was choosing any more, and thirty more cores raised and torn down for nothing.
-     *
-     * Only the newest request describes what the user wants. The rest are history.
-     */
-    private val connectRequests = java.util.concurrent.atomic.AtomicLong(0)
+    private val connects = ConnectQueue(giveWay = OpenfluxCore::cancelStart)
 
     /**
      * Counts the cores that are actually writing, which is not the same as the cores this service
@@ -386,7 +368,7 @@ class MyDropVpnService : VpnService() {
      * Traffic that earlier cores in this session moved.
      *
      * Reloading the core resets its counters to zero, so without banking the previous total every
-     * server switch would walk the session figure backwards. Written under [tunnelLock], read from
+     * server switch would walk the session figure backwards. Written under [connects], read from
      * the status thread.
      */
     @Volatile private var carriedUploadBytes = 0L
@@ -604,8 +586,9 @@ class MyDropVpnService : VpnService() {
     override fun onDestroy() {
         logs.trace(NATIVE_TAG, "service onDestroy #${hashCode()}")
         if (live === this) live = null
+        val request = connects.file()
         val orderly = runBlocking {
-            withTimeoutOrNull(DESTROY_LOCK_TIMEOUT_MILLIS) { tunnelLock.withLock { stopTunnel() } }
+            withTimeoutOrNull(DESTROY_LOCK_TIMEOUT_MILLIS) { connects.serve(request) { stopTunnel() } }
         }
         if (orderly == null) {
             logs.trace(NATIVE_TAG, "teardown could not take the lock in time, stopping anyway")
@@ -635,21 +618,18 @@ class MyDropVpnService : VpnService() {
         requestedNodeName: String,
         openfluxLink: String?,
     ) {
-        val request = connectRequests.incrementAndGet()
+        val request = connects.file()
         scope.launch {
-            tunnelLock.withLock {
+            connects.serve(request) {
                 // Checked inside the lock, not before it: what matters is whether anything newer
                 // arrived while this one was waiting its turn, and that is only knowable here.
                 //
                 // Nothing is undone by skipping, because nothing has been done — the fields below
                 // and the state are still whatever the request in front left them. The newest
                 // request is guaranteed to run, since no later number exists to displace it.
-                if (request != connectRequests.get()) {
-                    logs.trace(
-                        NATIVE_TAG,
-                        "connect request $request superseded by ${connectRequests.get()}, skipping",
-                    )
-                    return@withLock
+                if (!connects.isCurrent(request)) {
+                    logs.trace(NATIVE_TAG, "connect request $request superseded, skipping")
+                    return@serve
                 }
                 val reloading = XrayCore.running
                 try {
@@ -721,7 +701,12 @@ class MyDropVpnService : VpnService() {
                     // switch away from — or between — openflux nodes starts from a clean slate.
                     OpenfluxCore.stop()
                     if (openfluxLink != null) {
-                        OpenfluxCore.start(openfluxLink, ::protectSocket)
+                        OpenfluxCore.start(
+                            openfluxLink,
+                            appSettings.value.logLevel,
+                            ::writeEngineLine,
+                            ::protectSocket,
+                        )
                     }
 
                     val startedAt = SystemClock.elapsedRealtime()
@@ -748,8 +733,9 @@ class MyDropVpnService : VpnService() {
 
                     // A switch continues the session rather than starting one: the user did not
                     // reconnect, and restarting the clock alongside the byte counters would say
-                    // they did.
-                    if (!reloading || sessionStartedAtMillis == 0L) {
+                    // they did. The same goes for a switch by way of a server that did not answer,
+                    // which leaves no core to reload; only a teardown ends a session.
+                    if (sessionStartedAtMillis == 0L) {
                         sessionStartedAtMillis = System.currentTimeMillis()
                     }
                     startWakeMonitor()
@@ -760,6 +746,15 @@ class MyDropVpnService : VpnService() {
                     )
                     updateNotification()
                 } catch (error: Throwable) {
+                    // Overtaken while it was starting, and most likely told to give up for that very
+                    // reason. Nothing has failed that anybody still wants, and the request behind
+                    // this one cleans up whatever is half done. Tearing down here would take that
+                    // request along: stopTunnel ends in stopSelf, and a server tapped while this one
+                    // was still waiting for its handshake used to be lost with the service.
+                    if (!connects.isCurrent(request)) {
+                        logs.trace(NATIVE_TAG, "connect request $request gave way: ${error.message}")
+                        return@serve
+                    }
                     val message = error.message
                         ?: error::class.simpleName
                         ?: strings.get(R.string.error_core_start_failed)
@@ -781,7 +776,7 @@ class MyDropVpnService : VpnService() {
 
 
     /**
-     * Queues the teardown behind whatever the tunnel lock is doing.
+     * Queues the teardown behind whatever is being done to the tunnel, hurrying a start along.
      *
      * Tapping the control while it is connecting — or the core asking to be stopped from inside one
      * of its own callbacks — used to close the command server while [startTunnel] was still blocked
@@ -793,9 +788,9 @@ class MyDropVpnService : VpnService() {
         // Retires every connect still waiting for the lock. Without this, tapping through a few
         // servers and then tapping off would stop the tunnel and immediately watch the last queued
         // connect raise it again — the one instruction the user gave last would be the one ignored.
-        connectRequests.incrementAndGet()
+        val request = connects.file()
         if (_state.value.isActive) _state.value = VpnState.Disconnecting
-        scope.launch { tunnelLock.withLock { stopTunnel() } }
+        scope.launch { connects.serve(request) { stopTunnel() } }
     }
 
     private fun stopTunnel() {
@@ -1256,8 +1251,8 @@ class MyDropVpnService : VpnService() {
         val uidPolicy = tunUidPolicy ?: return
         val config = runningConfig ?: return
         scope.launch {
-            tunnelLock.withLock {
-                if (!XrayCore.running) return@withLock
+            connects.whenIdle {
+                if (!XrayCore.running) return@whenIdle
 
                 stopTrafficPolling()
                 carriedUploadBytes += lastUploadBytes
@@ -1291,7 +1286,7 @@ class MyDropVpnService : VpnService() {
 
                 if (failure == null) {
                     startTrafficPolling()
-                    return@withLock
+                    return@whenIdle
                 }
 
                 val message = failure.message
@@ -1598,6 +1593,17 @@ class MyDropVpnService : VpnService() {
             LogEntry.Level.Warn -> android.util.Log.w(NATIVE_TAG, message)
             else -> android.util.Log.i(NATIVE_TAG, message)
         }
+    }
+
+    /**
+     * One status line from the OpenFlux engine: a carrier up or lost, a board gone.
+     *
+     * Outside [writeCoreLine]'s budget, which is there for a core that floods. There are a few of
+     * these a minute, and they are what the journal of an OpenFlux server gets opened for.
+     */
+    private fun writeEngineLine(message: String) {
+        logs.info(R.string.log_core_line, message)
+        android.util.Log.i(NATIVE_TAG, message)
     }
 
     // ------------------------------------------------------- Notification

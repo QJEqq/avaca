@@ -49,6 +49,8 @@ object NativeStderrCapture {
             scope.launch {
                 ParcelFileDescriptor.AutoCloseInputStream(pipe[0]).bufferedReader()
                     .forEachLine { line ->
+                        // The OpenFlux engine's own log: OpenfluxCore takes it from the engine.
+                        if (OpenfluxLog.isBuffered(line)) return@forEachLine
                         android.util.Log.e(TAG, line)
                         runCatching { logs.error(R.string.log_core_line, line) }
                     }

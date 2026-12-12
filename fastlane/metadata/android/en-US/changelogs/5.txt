@@ -1,0 +1,5 @@
+If a server does not answer, you can pick another one or disconnect at once instead of waiting up to 20 seconds for the error.
+
+OpenFlux channels are lighter on the CPU and the battery.
+
+Updated OpenFlux engine: channels over Boards write to the board less often and no longer create thousands of objects on it. Needs an updated server; with an older one nothing changes.

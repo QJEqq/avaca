@@ -1,6 +1,29 @@
 # Changelog
 
-## 1.0.3 — не выпущена
+## 1.0.4 — 2026-12-12
+
+- Сервер OpenFlux, который не отвечает, больше не держит приложение: другой сервер или «Отключить»
+  срабатывают сразу. Раньше Avaca до 20 секунд ждала ответа, а сервер, выбранный за это время,
+  терялся вместе с неудавшимся подключением.
+- Движок OpenFlux больше не записывает в журнал каждый пакет, и загрузка через его канал берёт
+  примерно вдвое меньше процессора (10 МБ на Galaxy S23 — 12 с вместо 25). В журнале остались важные
+  строки: канал поднялся, потерян, доски больше нет. Подробный журнал — «Режим разработчика» →
+  «Уровень журнала ядра» → Trace.
+- Движок OpenFlux обновлён до `0858124`. Канал через Яндекс Доски пишет в несколько постоянных блоков
+  вместо нового объекта на каждый пакет, держит меньший темп и не опрашивает удалённую доску каждые
+  несколько секунд. Постоянные блоки включаются, когда на сервере такое же ядро; со старым канал
+  работает как раньше.
+
+An OpenFlux server that does not answer no longer holds the app up: another server, or Disconnect, works
+at once. Avaca used to wait up to 20 seconds, and a server picked meanwhile was lost with the failed
+connection. The engine no longer logs every packet, which halves the CPU time of a busy channel (10 MB
+on a Galaxy S23: 12 s instead of 25); the full log is in Developer mode → core log level → Trace.
+
+The OpenFlux engine is now `0858124`. A channel over Yandex Boards rewrites a few permanent blocks
+instead of adding an object per packet, keeps a lower pace and no longer asks for a deleted board every
+few seconds. The permanent blocks need the same core on the server; with an older one nothing changes.
+
+## 1.0.3 — 2026-11-22
 
 - Раздельное туннелирование больше не выдаёт IP сервера приложениям вне туннеля
   ([#1](https://github.com/QJEqq/avaca/issues/1)). Исключённое приложение могло привязать сокет к

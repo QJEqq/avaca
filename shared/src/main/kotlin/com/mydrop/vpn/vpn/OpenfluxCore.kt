@@ -1,6 +1,7 @@
 package com.mydrop.vpn.vpn
 
 import android.util.Log
+import com.mydrop.vpn.core.model.LogLevel
 import com.mydrop.vpn.core.model.OpenfluxSocks
 import com.mydrop.vpn.xray.mobile.Mobile
 import com.mydrop.vpn.xray.mobile.NetworkBinder
@@ -61,8 +62,12 @@ object OpenfluxCore {
     /** The page the UI must open now, or null when nothing is pending. Observe from the ViewModel. */
     val pendingPrompt: StateFlow<Prompt?> = _pendingPrompt.asStateFlow()
 
-    // The prompt watcher runs while the engine is up; cancelled in stop().
+    // The watcher runs while the engine is up; cancelled in stop().
     private var scope: CoroutineScope? = null
+
+    /** Where the engine's status lines go while it is up; null in between. */
+    @Volatile
+    private var journal: ((String) -> Unit)? = null
 
     /**
      * Enables persisting solved-prompt cookies across app restarts, so the user signs in once.
@@ -75,22 +80,37 @@ object OpenfluxCore {
     }
 
     /**
-     * Brings the engine up for [link]. It blocks nothing: the binding binds the listener
-     * synchronously (so Xray can dial :1080 the moment this returns) and serves on its own thread.
+     * Brings the engine up for [link]. The listener is bound when this returns, so Xray can dial
+     * :1080 at once; the engine serves on its own thread from then on.
+     *
+     * Not a quick call when the channel is in trouble: the carriers sign in one after another, and
+     * the exit has twenty seconds to answer the handshake. [cancelStart] cuts that short.
      *
      * [protect] is the same socket-protector handed to Xray ([MyDropVpnService.protectSocket] ->
      * `VpnService.protect`), and it MUST be installed before the engine starts: Xray owns the TUN,
      * so a carrier socket not excluded from it would loop its own packets back in and hang.
      *
+     * [journal] gets the engine's status lines, a few a minute, from the watcher's thread. With
+     * [logLevel] at trace it gets the operational log too, which is hundreds a second under load.
+     *
      * @throws IllegalStateException carrying the engine's own message when the link or a carrier
-     *   is rejected; the caller's start path catches it and surfaces it as a failed connect.
+     *   is rejected, or the start was cancelled; the caller's start path catches it and surfaces it
+     *   as a failed connect.
      */
-    fun start(link: String, protect: (Int) -> Boolean) {
+    fun start(
+        link: String,
+        logLevel: LogLevel,
+        journal: (String) -> Unit,
+        protect: (Int) -> Boolean,
+    ) {
         Mobile.setNetworkBinder(object : NetworkBinder {
             override fun bindSocket(network: String, fd: Long) {
                 if (!protect(fd.toInt())) throw Exception("openflux: protect($fd) refused")
             }
         })
+        // Before the start, which is the only time the engine looks at it.
+        Mobile.setDebugLevel(OpenfluxLog.engineLevel(logLevel))
+        this.journal = journal
         // With credentials: an open SOCKS5 on loopback is usable by every app on the phone,
         // including the ones kept out of the tunnel. See OpenfluxSocks.
         val error = Mobile.startSocksLinkAuth(
@@ -99,9 +119,22 @@ object OpenfluxCore {
             OpenfluxSocks.username,
             OpenfluxSocks.password,
         )
-        if (error.isNotEmpty()) throw IllegalStateException(error)
+        if (error.isNotEmpty()) {
+            // What it said on the way to the error explains it, so it goes into the journal first.
+            drainJournal()
+            throw IllegalStateException(error)
+        }
         Log.i(TAG, "engine up on ${OpenfluxSocks.ADDRESS}")
-        startPromptWatcher()
+        startWatcher()
+    }
+
+    /**
+     * Has a [start] that has not returned yet give up at once. Safe from any thread and at any time:
+     * with nothing starting it does nothing, and an engine that is up stays up.
+     */
+    fun cancelStart() {
+        runCatching { Mobile.cancelStart() }
+            .onFailure { Log.i(TAG, "cancelStart: ${it.message}") }
     }
 
     /** Safe when nothing is running — teardown calls it unconditionally, like [XrayCore.stop]. */
@@ -111,6 +144,10 @@ object OpenfluxCore {
         _pendingPrompt.value = null
         runCatching { Mobile.stop() }
             .onFailure { Log.i(TAG, "stop: ${it.message}") }
+        // The lines since the watcher's last look. With nothing started there is no journal to
+        // write to, so the engine's note about stopping stays out of an ordinary server's one.
+        drainJournal()
+        journal = null
     }
 
     /** Whether the engine's tunnel to the exit is currently up. */
@@ -131,14 +168,25 @@ object OpenfluxCore {
         _pendingPrompt.value = null
     }
 
-    // Mirrors the engine's pending page into [pendingPrompt]. The Go side keeps a prompt sticky
-    // until cookies are submitted or it is cancelled, so a 500ms poll is plenty and cheap.
-    private fun startPromptWatcher() {
+    /**
+     * Moves what the engine has said since the last time into the journal. Caught whole: a line
+     * that could not be written down is no reason to lose the tunnel it was about.
+     */
+    private fun drainJournal() {
+        val journal = journal ?: return
+        runCatching { OpenfluxLog.lines(Mobile.readLogs()).forEach(journal) }
+    }
+
+    // Mirrors the engine's pending page into [pendingPrompt], and its status lines into the
+    // journal. The Go side keeps a prompt sticky until cookies are submitted or it is cancelled,
+    // and holds the last 500 lines, so a 500ms poll is plenty and cheap.
+    private fun startWatcher() {
         scope?.cancel()
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope = s
         s.launch {
             while (isActive) {
+                drainJournal()
                 val url = runCatching { Mobile.pendingPromptURL() }.getOrDefault("")
                 val html = runCatching { Mobile.pendingPromptHTML() }.getOrDefault("")
                 _pendingPrompt.value = if (url.isEmpty() && html.isEmpty()) {
