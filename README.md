@@ -118,7 +118,7 @@ tools/build-core.sh            # ядро → shared/libs/avacacore.aar (нуж�
 
 - [Yumi](https://github.com/GXUser7/yumi) — Avaca начиналась как форк Yumi: модель данных, разбор ссылок, сборка конфигурации Xray, привязка ядра.
 - [Xray-core](https://github.com/XTLS/Xray-core) — ядро туннеля.
-- [OpenFlux](https://github.com/p1neappleXpress/OpenFlux) — транспорт; используется [форк](https://github.com/QJEqq/OpenFlux/tree/avaca-0.17) с исправлениями для Android.
+- [OpenFlux](https://github.com/p1neappleXpress/OpenFlux) — транспорт; используется [форк](https://github.com/QJEqq/OpenFlux) с исправлениями для Android.
 - [v2fly/geoip](https://github.com/v2fly/geoip) и [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) — базы маршрутизации, скачиваются при первом запуске.
 
 Полный список сторонних компонентов и их лицензий — [NOTICE.md](NOTICE.md).

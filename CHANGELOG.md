@@ -1,6 +1,25 @@
 # Changelog
 
-## 1.0.4 — 2026-12-12
+## 1.0.5 — 2026-12-14
+
+- Движок OpenFlux обновлён до
+  [`v0.17.1-avaca.1`](https://github.com/QJEqq/OpenFlux/releases/tag/v0.17.1-avaca.1).
+- **Канал через cups.online снова работает.** Сайт перестал принимать прежние сообщения, поэтому
+  формат новый. На сервере нужно такое же ядро: со старым канал через cups не поднимется.
+- Такой канал возвращается после обрыва связи за пару секунд. Раньше на это уходило 10–30 секунд, а
+  иногда он не возвращался совсем.
+- Если cups.online просит подождать, Avaca ждёт и спрашивает реже, а не каждую секунду.
+- Версия 1.0.4 отдельно не выходила, поэтому здесь же и её главное: другой сервер или «Отключить»
+  срабатывают сразу, даже если сервер не отвечает, каналы OpenFlux берут вдвое меньше процессора, а
+  каналы через Яндекс Доски пишут на доску реже.
+
+The OpenFlux engine is now `v0.17.1-avaca.1`. A channel over cups.online works again: the site no longer
+takes the former messages, so the format is new and the server needs the same core. Such a channel is
+back within seconds after the connection drops, where it took 10 to 30 or never came back, and Avaca asks
+less often when the site wants it to wait. 1.0.4 was never published on its own, so this build is also
+the first with its changes, listed below.
+
+## 1.0.4 — 2026-12-12 (отдельно не выходила, вошла в 1.0.5)
 
 - Сервер OpenFlux, который не отвечает, больше не держит приложение: другой сервер или «Отключить»
   срабатывают сразу. Раньше Avaca до 20 секунд ждала ответа, а сервер, выбранный за это время,

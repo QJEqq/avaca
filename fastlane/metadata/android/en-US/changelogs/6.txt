@@ -1,0 +1,5 @@
+If a server does not answer, you can pick another one or disconnect at once instead of waiting up to 20 seconds for the error.
+
+OpenFlux channels are lighter on the CPU and the battery.
+
+A channel over cups.online works again and comes back quickly after the connection drops. Channels over Boards write to the board less often. Both need an updated server.

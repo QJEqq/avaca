@@ -7,8 +7,9 @@ from the following components, under their own licenses.
 | --- | --- | --- |
 | [Yumi](https://github.com/GXUser7/yumi) | The project Avaca was forked from: app code, `core-xray/` binding | GPL-3.0 |
 | [Xray-core](https://github.com/XTLS/Xray-core) | Tunnel core, linked into `avacacore.aar` | MPL-2.0 |
-| [OpenFlux](https://github.com/p1neappleXpress/OpenFlux) ([fork](https://github.com/QJEqq/OpenFlux/tree/avaca-0.17)) | Transport, linked into `avacacore.aar`; sources in `third_party/OpenFlux` | GPL-3.0 |
+| [OpenFlux](https://github.com/p1neappleXpress/OpenFlux) ([fork](https://github.com/QJEqq/OpenFlux)) | Transport, linked into `avacacore.aar`; sources in `third_party/OpenFlux` | GPL-3.0 |
 | [pion](https://github.com/pion) (`webrtc`, `sctp` and others) | WebRTC transport inside OpenFlux | MIT |
+| [go-diff](https://github.com/sergi/go-diff) (Google's Diff, Match and Patch in Go) | Cups transport inside OpenFlux | MIT, Apache-2.0 |
 | [gomobile](https://pkg.go.dev/golang.org/x/mobile) | Go ↔ Java binding | BSD-3-Clause |
 | Go standard library and `golang.org/x/*` | Core runtime | BSD-3-Clause |
 | [Jetpack Compose, AndroidX, Material 3](https://developer.android.com/jetpack) | User interface | Apache-2.0 |

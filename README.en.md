@@ -118,7 +118,7 @@ The app talks only to the servers you add and a few service endpoints — listed
 
 - [Yumi](https://github.com/GXUser7/yumi) — Avaca started as a fork of Yumi: the data model, link parsing, Xray config generation, the core binding.
 - [Xray-core](https://github.com/XTLS/Xray-core) — the tunnel core.
-- [OpenFlux](https://github.com/p1neappleXpress/OpenFlux) — the transport; built from a [fork](https://github.com/QJEqq/OpenFlux/tree/avaca-0.17) with Android fixes.
+- [OpenFlux](https://github.com/p1neappleXpress/OpenFlux) — the transport; built from a [fork](https://github.com/QJEqq/OpenFlux) with Android fixes.
 - [v2fly/geoip](https://github.com/v2fly/geoip) and [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) — routing databases, downloaded on first start.
 
 Every third-party component and its license is in [NOTICE.md](NOTICE.md).
