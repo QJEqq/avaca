@@ -16,8 +16,9 @@
 The OpenFlux engine is now `v0.17.1-avaca.1`. A channel over cups.online works again: the site no longer
 takes the former messages, so the format is new and the server needs the same core. Such a channel is
 back within seconds after the connection drops, where it took 10 to 30 or never came back, and Avaca asks
-less often when the site wants it to wait. 1.0.4 was never published on its own, so this build is also
-the first with its changes, listed below.
+less often when the site wants it to wait. 1.0.4 was never published on its own, so its changes are here
+too: switching to another server and disconnecting work at once even if the server does not answer,
+OpenFlux channels take half the CPU, and channels over Yandex Boards write to the board less often.
 
 ## 1.0.4 — 2026-12-12 (отдельно не выходила, вошла в 1.0.5)
 
