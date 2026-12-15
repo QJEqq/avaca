@@ -53,8 +53,8 @@ android {
         applicationId = "app.avaca.vpn"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
         // ABI selection lives in `splits.abi` below; the two cannot both be set.
     }
 

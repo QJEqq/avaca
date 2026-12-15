@@ -1,0 +1,3 @@
+A channel can ride on a Yandex Telemost call (a trial): Avaca and the server join the meeting as guests, and the traffic goes inside the video. It is switched on at the server; the phone needs no Yandex sign-in.
+
+The server needs the same OpenFlux engine. The call takes about 45 MB an hour even when idle.

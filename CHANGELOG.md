@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.7 — 2026-12-20
+
+- **Канал через звонок Яндекс Телемоста** (проба). Avaca и сервер заходят во встречу гостями, и трафик
+  идёт внутри видео. Авторы OpenFlux намерили до 1,5 МБ/с. Носитель включают на сервере, входить в
+  Яндекс на телефоне не нужно.
+- Серверу нужен тот же движок: у прежнего другой формат видео. Если в канале есть и другие носители, со
+  старым сервером Avaca идёт по ним.
+- Видеосервер Яндекса теряет до трети кусков, поэтому запросы и страницы идут в звонке впереди загрузок и
+  не ждут, пока чужой потерянный кусок придёт заново. В пробе мелкий запрос рядом с загрузкой занял 0,5 с,
+  раньше 2,6.
+- Звонок идёт всё время, пока Avaca подключена: около 45 МБ в час и без дела.
+- Каждое подключение через Cups или Авито после отключения оставляло занятыми около 7 МБ памяти, до
+  перезапуска приложения. Теперь она освобождается.
+
+A channel can ride on a Yandex Telemost call (a trial). Avaca and the server join the meeting as guests, and
+the traffic goes inside the video; the authors of OpenFlux measured up to 1.5 MB/s. It is switched on at the
+server, and the phone needs no Yandex sign-in. The server must run the same engine, because the old one has
+another video format; with an old server Avaca uses the channel's other carriers. Yandex's video server
+loses up to a third of the pieces, so requests and pages go ahead of the downloads and do not wait for
+somebody else's lost piece: in a trial a small request beside a download took 0.5 s, it was 2.6. The call
+goes on for as long as Avaca is connected, about 45 MB an hour even when idle. Every connection over Cups or
+Avito used to keep about 7 MB of memory after it had ended, until the app was restarted; now the memory is
+freed.
+
 ## 1.0.6 — 2026-12-15
 
 - **Канал через cups.online стал быстрее.** Avaca и сервер пишут в один общий текст, каждый в свою
