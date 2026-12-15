@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.6 — 2026-12-15
+
+- **Канал через cups.online стал быстрее.** Avaca и сервер пишут в один общий текст, каждый в свою
+  половину. Avaca неточно указывала место своей записи, и до четверти записей пропадало. На
+  испытательном стенде страница теперь открывается за 13 секунд вместо 30–37, а загрузка идёт
+  100–110 КБ/с вместо 30.
+- Сразу после подключения к новому каналу больше нет паузы в 16 секунд.
+- Небольшие запросы не ждут, пока пройдёт большая загрузка.
+- Сервер можно обновить позже: формат прежний, и почти весь выигрыш заметен и со старым.
+
+A channel over cups.online is faster. Avaca and the server write into one text, each into its own half;
+Avaca named the place of its writes inexactly and up to a quarter of them was lost. On a test bench a page
+now opens in 13 seconds instead of 30-37 and a download runs at 100-110 KB/s instead of 30. There is no
+16-second pause right after connecting to a new channel any more, and small requests do not wait for a
+large download. The format is the same, so the server can be updated later.
+
 ## 1.0.5 — 2026-12-14
 
 - Движок OpenFlux обновлён до

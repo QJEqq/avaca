@@ -1,0 +1,3 @@
+A channel over cups.online is faster: the app's messages no longer get lost, pages open sooner and a download does not freeze for tens of seconds.
+
+There is no 16-second pause right after connecting to a new channel any more.
