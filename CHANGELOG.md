@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.7 — 2026-12-20
+## 1.0.7 — 2026-12-21
 
 - **Канал через звонок Яндекс Телемоста** (проба). Avaca и сервер заходят во встречу гостями, и трафик
   идёт внутри видео. Авторы OpenFlux намерили до 1,5 МБ/с. Носитель включают на сервере, входить в
@@ -11,6 +11,10 @@
   не ждут, пока чужой потерянный кусок придёт заново. В пробе мелкий запрос рядом с загрузкой занял 0,5 с,
   раньше 2,6.
 - Звонок идёт всё время, пока Avaca подключена: около 45 МБ в час и без дела.
+- **Канал с несколькими носителями больше не застревает на том, который пропускает только в одну сторону.**
+  Avaca была «подключена», а страницы не открывались, хотя рядом был рабочий запасной. Теперь она уходит на
+  него примерно за 30–40 секунд, а в журнале видно, с какого носителя на какой перешли данные. Чтобы так же
+  вёл себя сервер, ему нужен тот же движок.
 - Каждое подключение через Cups или Авито после отключения оставляло занятыми около 7 МБ памяти, до
   перезапуска приложения. Теперь она освобождается.
 
@@ -20,9 +24,12 @@ server, and the phone needs no Yandex sign-in. The server must run the same engi
 another video format; with an old server Avaca uses the channel's other carriers. Yandex's video server
 loses up to a third of the pieces, so requests and pages go ahead of the downloads and do not wait for
 somebody else's lost piece: in a trial a small request beside a download took 0.5 s, it was 2.6. The call
-goes on for as long as Avaca is connected, about 45 MB an hour even when idle. Every connection over Cups or
-Avito used to keep about 7 MB of memory after it had ended, until the app was restarted; now the memory is
-freed.
+goes on for as long as Avaca is connected, about 45 MB an hour even when idle. A channel with several
+carriers no longer gets stuck on one that works in one direction only: Avaca used to be "connected" while no
+page opened, although a working spare was there. Now it moves to the spare in about 30-40 seconds, and the
+journal says from which carrier to which. The server needs the same engine to do so on its side. Every
+connection over Cups or Avito used to keep about 7 MB of memory after it had ended, until the app was
+restarted; now the memory is freed.
 
 ## 1.0.6 — 2026-12-15
 
