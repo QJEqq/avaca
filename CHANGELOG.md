@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.7 — 2026-12-21
+## 1.0.7 — 2026-12-22
 
 - **Канал через звонок Яндекс Телемоста** (проба). Avaca и сервер заходят во встречу гостями, и трафик
   идёт внутри видео. В пробе с ноутбука вышло 250–350 КБ/с, у авторов OpenFlux до 1,5 МБ/с. Носитель
@@ -17,6 +17,9 @@
   вёл себя сервер, ему нужен тот же движок.
 - Каждое подключение через Cups или Авито после отключения оставляло занятыми около 7 МБ памяти, до
   перезапуска приложения. Теперь она освобождается.
+- Иногда картинка или запрос висели 10 секунд и не загружались: новое соединение получало номер только что
+  закрытого с тем же сайтом, и сервер молча его отбрасывал. Чинит новый движок на сервере: такое соединение
+  откроется на секунду позже.
 
 A channel can ride on a Yandex Telemost call (a trial). Avaca and the server join the meeting as guests, and
 the traffic goes inside the video. A trial from a laptop gave 250-350 KB/s, the authors of OpenFlux measured
@@ -30,7 +33,9 @@ carriers no longer gets stuck on one that works in one direction only: Avaca use
 page opened, although a working spare was there. Now it moves to the spare in about 30-40 seconds, and the
 journal says from which carrier to which. The server needs the same engine to do so on its side. Every
 connection over Cups or Avito used to keep about 7 MB of memory after it had ended, until the app was
-restarted; now the memory is freed.
+restarted; now the memory is freed. Now and then a picture or a request hung for 10 seconds and failed: a new
+connection got the number of one just closed to the same site, and the server dropped it without a word. The
+server's new engine mends this, and such a connection opens a second late.
 
 ## 1.0.6 — 2026-12-15
 
