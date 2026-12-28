@@ -1,16 +1,19 @@
 # Changelog
 
-## 1.0.7 — 2026-12-22
+## 1.0.7 — 2026-12-28
 
-- **Канал через звонок Яндекс Телемоста** (проба). Avaca и сервер заходят во встречу гостями, и трафик
+- **Канал через звонок Яндекс Телемоста.** Avaca и сервер заходят во встречу гостями, и трафик
   идёт внутри видео. В пробе с ноутбука вышло 250–350 КБ/с, у авторов OpenFlux до 1,5 МБ/с. Носитель
   включают на сервере, входить в Яндекс на телефоне не нужно.
-- Серверу нужен тот же движок: у прежнего другой формат видео. Если в канале есть и другие носители, со
+- Движок OpenFlux обновлён до `ad5c07e`, он вошёл в
+  [`v0.17.1-avaca.2`](https://github.com/QJEqq/OpenFlux/releases/tag/v0.17.1-avaca.2). Для Телемоста
+  такой же нужен серверу: у прежнего другой формат видео. Если в канале есть и другие носители, со
   старым сервером Avaca идёт по ним.
 - Видеосервер Яндекса теряет до трети кусков, поэтому запросы и страницы идут в звонке впереди загрузок и
   не ждут, пока чужой потерянный кусок придёт заново. В пробе мелкий запрос рядом с загрузкой занял 0,5 с,
   раньше 2,6.
-- Звонок идёт всё время, пока Avaca подключена: около 45 МБ в час и без дела.
+- **Звонок расходует трафик, даже когда ничего не загружается: около 600 МБ в час** (замер на
+  ноутбуке), всё время, пока Avaca подключена. На мобильном интернете с лимитом это заметно.
 - **Канал с несколькими носителями больше не застревает на том, который пропускает только в одну сторону.**
   Avaca была «подключена», а страницы не открывались, хотя рядом был рабочий запасной. Теперь она уходит на
   него примерно за 30–40 секунд, а в журнале видно, с какого носителя на какой перешли данные. Чтобы так же
@@ -20,15 +23,22 @@
 - Иногда картинка или запрос висели 10 секунд и не загружались: новое соединение получало номер только что
   закрытого с тем же сайтом, и сервер молча его отбрасывал. Чинит новый движок на сервере: такое соединение
   откроется на секунду позже.
+- Версии 1.0.4, 1.0.5 и 1.0.6 на GitHub не выходили, поэтому здесь же и их главное:
+  - канал через cups.online снова работает (серверу нужен новый движок), стал быстрее и возвращается
+    после обрыва связи за пару секунд;
+  - другой сервер или «Отключить» срабатывают сразу, даже если сервер не отвечает;
+  - каналы OpenFlux берут примерно вдвое меньше процессора, а каналы через Яндекс Доски реже пишут на
+    доску.
 
-A channel can ride on a Yandex Telemost call (a trial). Avaca and the server join the meeting as guests, and
+A channel can ride on a Yandex Telemost call. Avaca and the server join the meeting as guests, and
 the traffic goes inside the video. A trial from a laptop gave 250-350 KB/s, the authors of OpenFlux measured
-up to 1.5 MB/s. It is switched on at the server, and the phone needs no Yandex sign-in. The server must run
-the same engine, because the old one has another video format; with an old server Avaca uses the channel's
-other carriers. Yandex's video server
+up to 1.5 MB/s. It is switched on at the server, and the phone needs no Yandex sign-in. The engine is now
+`ad5c07e`, part of `v0.17.1-avaca.2`, and for Telemost the server must run it too, because the old one has
+another video format; with an old server Avaca uses the channel's other carriers. Yandex's video server
 loses up to a third of the pieces, so requests and pages go ahead of the downloads and do not wait for
 somebody else's lost piece: in a trial a small request beside a download took 0.5 s, it was 2.6. The call
-goes on for as long as Avaca is connected, about 45 MB an hour even when idle. A channel with several
+goes on for as long as Avaca is connected and takes about 600 MB an hour even when nothing is loading (measured
+on a laptop), so mind it on a mobile connection with a limit. A channel with several
 carriers no longer gets stuck on one that works in one direction only: Avaca used to be "connected" while no
 page opened, although a working spare was there. Now it moves to the spare in about 30-40 seconds, and the
 journal says from which carrier to which. The server needs the same engine to do so on its side. Every
@@ -37,7 +47,13 @@ restarted; now the memory is freed. Now and then a picture or a request hung for
 connection got the number of one just closed to the same site, and the server dropped it without a word. The
 server's new engine mends this, and such a connection opens a second late.
 
-## 1.0.6 — 2026-12-15
+1.0.4, 1.0.5 and 1.0.6 were not published on GitHub, so their changes are here too: a channel over
+cups.online works again (the server needs the new engine), is faster and comes back within seconds after the
+connection drops; switching to another server and disconnecting work at once even if the server does not
+answer; OpenFlux channels take about half the CPU, and channels over Yandex Boards write to the board less
+often.
+
+## 1.0.6 — 2026-12-15 (отдельно не выходила, вошла в 1.0.7)
 
 - **Канал через cups.online стал быстрее.** Avaca и сервер пишут в один общий текст, каждый в свою
   половину. Avaca неточно указывала место своей записи, и до четверти записей пропадало. На
@@ -53,7 +69,7 @@ now opens in 13 seconds instead of 30-37 and a download runs at 100-110 KB/s ins
 16-second pause right after connecting to a new channel any more, and small requests do not wait for a
 large download. The format is the same, so the server can be updated later.
 
-## 1.0.5 — 2026-12-14
+## 1.0.5 — 2026-12-14 (отдельно не выходила, вошла в 1.0.7)
 
 - Движок OpenFlux обновлён до
   [`v0.17.1-avaca.1`](https://github.com/QJEqq/OpenFlux/releases/tag/v0.17.1-avaca.1).
