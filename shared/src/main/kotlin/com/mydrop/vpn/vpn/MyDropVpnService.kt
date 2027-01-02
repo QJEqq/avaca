@@ -268,7 +268,7 @@ class MyDropVpnService : VpnService() {
             service.nodeId = nodeId
             service.nodeName = nodeName
             if (_state.value is VpnState.Connected) {
-                _state.value = VpnState.Connected(nodeId, service.sessionStartedAtMillis)
+                _state.value = VpnState.Connected(nodeId, service.sessionStartedElapsedMillis)
             }
             service.updateNotification()
         }
@@ -352,6 +352,7 @@ class MyDropVpnService : VpnService() {
 
     /** Polls the core's byte counters; see [startTrafficPolling] for why polling at all. */
     private var trafficJob: Job? = null
+    private val trafficLock = Any()
 
     /**
      * What the running core was started from.
@@ -381,7 +382,7 @@ class MyDropVpnService : VpnService() {
     @Volatile private var lastDownloadBytes = 0L
 
     /** When the tunnel came up, kept across server switches so the session timer is a session. */
-    private var sessionStartedAtMillis = 0L
+    private var sessionStartedElapsedMillis = 0L
 
     /**
      * Bumped every time the status subscription is replaced. A handler carrying an older number
@@ -735,11 +736,11 @@ class MyDropVpnService : VpnService() {
                     // reconnect, and restarting the clock alongside the byte counters would say
                     // they did. The same goes for a switch by way of a server that did not answer,
                     // which leaves no core to reload; only a teardown ends a session.
-                    if (sessionStartedAtMillis == 0L) {
-                        sessionStartedAtMillis = System.currentTimeMillis()
+                    if (sessionStartedElapsedMillis == 0L) {
+                        sessionStartedElapsedMillis = SystemClock.elapsedRealtime()
                     }
                     startWakeMonitor()
-                    _state.value = VpnState.Connected(nodeId, sessionStartedAtMillis)
+                    _state.value = VpnState.Connected(nodeId, sessionStartedElapsedMillis)
                     logs.info(
                         if (reloading) R.string.log_tunnel_switched else R.string.log_tunnel_up,
                         nodeName,
@@ -826,7 +827,7 @@ class MyDropVpnService : VpnService() {
         carriedDownloadBytes = 0
         lastUploadBytes = 0
         lastDownloadBytes = 0
-        sessionStartedAtMillis = 0
+        sessionStartedElapsedMillis = 0
         _traffic.value = TrafficStats.Zero
         _coreDelays.value = emptyMap()
         _state.value = failure ?: VpnState.Disconnected
@@ -1539,9 +1540,7 @@ class MyDropVpnService : VpnService() {
                 val now = SystemClock.elapsedRealtime()
                 val seconds = (now - previousAt).coerceAtLeast(1L) / 1000.0
 
-                lastUploadBytes = up
-                lastDownloadBytes = down
-                _traffic.value = TrafficStats(
+                val sample = TrafficStats(
                     uploadBytes = carriedUploadBytes + up,
                     downloadBytes = carriedDownloadBytes + down,
                     // Clamped at zero because a restarted core counts again from nothing, and a
@@ -1553,6 +1552,14 @@ class MyDropVpnService : VpnService() {
                     // here, so the connect screen loses one figure. Zero rather than a guess.
                     activeConnections = 0,
                 )
+                // A native read can finish after cancellation. Never publish that sample
+                // into a new session or overwrite the counters being banked for a switch.
+                synchronized(trafficLock) {
+                    if (!isActive) return@launch
+                    lastUploadBytes = up
+                    lastDownloadBytes = down
+                    _traffic.value = sample
+                }
                 previousUp = up
                 previousDown = down
                 previousAt = now
@@ -1560,9 +1567,10 @@ class MyDropVpnService : VpnService() {
         }
     }
 
-    private fun stopTrafficPolling() {
+    private fun stopTrafficPolling() = synchronized(trafficLock) {
         trafficJob?.cancel()
         trafficJob = null
+        _traffic.value = _traffic.value.withoutRates()
     }
 
     /**

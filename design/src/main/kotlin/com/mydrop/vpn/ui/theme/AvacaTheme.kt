@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -13,12 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
 /**
- * One full set of the app's colours. There are two, one per design:
+ * One full set of the app's colours.
  *
  * - [Avaca] — dark graphite, soft relief, and one quiet accent, a muted sand. Surfaces are the
  *   colour of the ground and stand out only by their shadows, a lighter edge up and to the left and
  *   a darker one down and to the right. There is no gradient and no pink or purple anywhere.
- * - [Git] — black and greys; rows stand apart by their fill rather than by relief, and the one
+ * - [Git] and [GitLight] — neutral surfaces; rows stand apart by their fill, and the one
  *   accent is the blue of the chosen server's marker on the dotted planet.
  *
  * The names follow the Avaca design — [sand] is the accent in both. The accent goes only where
@@ -104,6 +105,29 @@ data class PaletteScheme(
             containerHigh = Color(0xFF1F1F1F),
             inversePrimary = Color(0xFF2F6BC0),
         )
+
+        val GitLight = PaletteScheme(
+            graphite = Color.White,
+            shadowLight = Color.White,
+            shadowDark = Color(0xFFDCE1E7),
+            divider = Color(0xFFD8DDE4),
+            selected = Color(0xFFDCEAFF),
+            text = Color(0xFF15191F),
+            textMuted = Color(0xFF535D69),
+            sand = Color(0xFF095FCA),
+            sandLight = Color(0xFF104B95),
+            sandDeep = Color(0xFFE0EDFF),
+            groupFill = Color(0xFFF3F5F8),
+            well = Color(0xFFDDE2E9),
+            outline = Color(0xFF828C99),
+            sunken = Color(0xFFEDF0F4),
+            surfaceVariant = Color(0xFFE9EDF2),
+            surfaceDim = Color(0xFFE1E5EB),
+            containerLow = Color(0xFFFAFBFD),
+            container = Color(0xFFF5F7FA),
+            containerHigh = Color(0xFFEEF1F5),
+            inversePrimary = Color(0xFFA8CBFF),
+        )
     }
 }
 
@@ -123,6 +147,7 @@ object AvacaPalette {
         if (next != scheme) scheme = next
     }
 
+    val isLight: Boolean get() = scheme == PaletteScheme.GitLight
     val Graphite: Color get() = scheme.graphite
     val ShadowLight: Color get() = scheme.shadowLight
     val ShadowDark: Color get() = scheme.shadowDark
@@ -139,13 +164,32 @@ object AvacaPalette {
     val Sunken: Color get() = scheme.sunken
 
     // The tunnel's four states.
-    val Idle = Color(0xFFEDEDED)
-    val Connecting = Color(0xFFF4C95D)
-    val Connected = Color(0xFF5BD48E)
-    val Failed = Color(0xFFF0616D)
+    val Idle get() = if (isLight) Text else Color(0xFFEDEDED)
+    val Connecting get() = if (isLight) Color(0xFF865400) else Color(0xFFF4C95D)
+    val Connected get() = if (isLight) Color(0xFF08733E) else Color(0xFF5BD48E)
+    val Failed get() = if (isLight) Color(0xFFB72234) else Color(0xFFF0616D)
 }
 
-private fun colorSchemeOf(s: PaletteScheme): ColorScheme = darkColorScheme(
+private fun colorSchemeOf(s: PaletteScheme): ColorScheme = if (s == PaletteScheme.GitLight) lightColorScheme(
+    primary = s.sand, onPrimary = s.graphite,
+    primaryContainer = s.sandDeep, onPrimaryContainer = s.sandLight,
+    inversePrimary = s.inversePrimary,
+    secondary = s.sand, onSecondary = s.graphite,
+    secondaryContainer = s.selected, onSecondaryContainer = s.text,
+    tertiary = s.sandLight, onTertiary = s.graphite,
+    tertiaryContainer = s.sandDeep, onTertiaryContainer = s.sandLight,
+    error = AvacaPalette.Failed,
+    background = s.graphite, onBackground = s.text,
+    surface = s.graphite, onSurface = s.text,
+    surfaceVariant = s.surfaceVariant, onSurfaceVariant = s.textMuted,
+    surfaceTint = s.graphite,
+    surfaceBright = s.graphite, surfaceDim = s.surfaceDim,
+    surfaceContainerLowest = s.graphite, surfaceContainerLow = s.containerLow,
+    surfaceContainer = s.container, surfaceContainerHigh = s.containerHigh,
+    surfaceContainerHighest = s.surfaceVariant,
+    inverseSurface = s.text, inverseOnSurface = s.graphite,
+    outline = s.outline, outlineVariant = s.divider,
+) else darkColorScheme(
     primary = s.sand,
     onPrimary = s.graphite,
     primaryContainer = s.sandDeep,
@@ -201,8 +245,8 @@ private fun colorSchemeOf(s: PaletteScheme): ColorScheme = darkColorScheme(
 private fun semanticColorsOf(s: PaletteScheme) = MyDropSemanticColors(
     connected = AvacaPalette.Connected,
     onConnected = s.graphite,
-    connectedContainer = Color(0xFF22392C),
-    onConnectedContainer = Color(0xFFCFF5DD),
+    connectedContainer = if (AvacaPalette.isLight) Color(0xFFDCF6E7) else Color(0xFF22392C),
+    onConnectedContainer = if (AvacaPalette.isLight) Color(0xFF09522D) else Color(0xFFCFF5DD),
     connecting = AvacaPalette.Connecting,
     latencyFast = AvacaPalette.Connected,
     latencyMedium = AvacaPalette.Connecting,
@@ -213,13 +257,6 @@ private fun semanticColorsOf(s: PaletteScheme) = MyDropSemanticColors(
     marker = s.sand,
 )
 
-/**
- * Avaca's theme: always dark, in the palette of the chosen design.
- *
- * The planets and the relief are drawn for a dark ground, and a light variant would be a third
- * design rather than a recolouring — so there is no light mode, no wallpaper colours and no AMOLED
- * switch to keep in step with them.
- */
 @Composable
 fun AvacaTheme(content: @Composable () -> Unit) {
     val scheme = AvacaPalette.scheme

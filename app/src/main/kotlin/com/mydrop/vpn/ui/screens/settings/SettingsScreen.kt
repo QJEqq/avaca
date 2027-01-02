@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Translate
 import com.mydrop.vpn.ui.components.Segmented
 import com.mydrop.vpn.core.model.AppDesign
+import com.mydrop.vpn.core.model.ThemeMode
 import com.mydrop.vpn.data.GeoAssetStore
 import com.mydrop.vpn.data.Ipv6Guard
 import com.mydrop.vpn.ui.format.formatBytes
@@ -175,6 +176,7 @@ fun SettingsScreen(
     onRemoveDns: (String) -> Unit,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onRoutingModeChange: (RoutingMode) -> Unit,
+    onPreviewDesign: () -> Unit,
     onBack: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenSplitTunnel: () -> Unit,
@@ -226,6 +228,20 @@ fun SettingsScreen(
                     onSelect = { index -> onUpdate { it.copy(appDesign = AppDesign.entries[index], designChosen = true) } },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
                 )
+                if (settings.appDesign == AppDesign.Git) {
+                    Text(stringResource(R.string.settings_git_theme), style = MaterialTheme.typography.bodyLarge)
+                    Segmented(
+                        options = listOf(stringResource(R.string.theme_dark), stringResource(R.string.theme_light)),
+                        selected = if (settings.themeMode == ThemeMode.Light) 1 else 0,
+                        onSelect = { index ->
+                            onUpdate { it.copy(themeMode = if (index == 1) ThemeMode.Light else ThemeMode.Dark) }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                    )
+                }
+                TextButton(onClick = onPreviewDesign) {
+                    Text(stringResource(R.string.settings_preview_design))
+                }
                 AppIconPicker()
                 Text(
                     text = stringResource(R.string.settings_app_icon_note),

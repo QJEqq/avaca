@@ -51,8 +51,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -64,12 +67,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -85,6 +91,7 @@ import com.mydrop.vpn.core.model.Protocol
 import com.mydrop.vpn.core.model.ProxyNode
 import com.mydrop.vpn.core.model.ServerSort
 import com.mydrop.vpn.core.model.Subscription
+import com.mydrop.vpn.core.model.TrafficStats
 import com.mydrop.vpn.core.model.VpnState
 import com.mydrop.vpn.core.model.WorldMap
 import com.mydrop.vpn.shared.R
@@ -92,8 +99,10 @@ import com.mydrop.vpn.ui.MainUiState
 import com.mydrop.vpn.ui.components.GlobePoint
 import com.mydrop.vpn.ui.components.QrShareDialog
 import com.mydrop.vpn.ui.format.formatBytes
+import com.mydrop.vpn.ui.format.formatRate
 import com.mydrop.vpn.ui.format.pluralServers
 import com.mydrop.vpn.ui.theme.AvacaPalette
+import com.mydrop.vpn.ui.theme.PaletteScheme
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -108,7 +117,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The main screen of the Git design: a planet of dots on black that is also the connect button,
- * and the subscriptions under it. The state and the actions are [HomeScreen]'s, menus included —
+ * and the subscriptions under it. The state and the actions are [HomeScreen]'s, menus included вЂ”
  * only the look differs. Drawn after the egui prototype in take-design (`rust-ui/src/home.rs`).
  */
 @Composable
@@ -128,10 +137,11 @@ fun GitHomeScreen(
     onAdd: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+    light: Boolean = AvacaPalette.isLight,
+) = with(if (light) LightGit else DarkGit) {
     val vpn = state.vpnState
     val connected = vpn is VpnState.Connected
-    // The server the tunnel is on — or, while it is down, the one a tap would connect to.
+    // The server the tunnel is on вЂ” or, while it is down, the one a tap would connect to.
     val node = remember(vpn, state.nodes, state.selectedNode) {
         vpn.activeNodeId?.let { id -> state.nodes.firstOrNull { it.id == id } } ?: state.selectedNode
     }
@@ -145,16 +155,19 @@ fun GitHomeScreen(
     val hint = when {
         state.nodes.isEmpty() -> stringResource(R.string.git_hint_add)
         vpn is VpnState.Failed -> vpn.message
-        connected -> stringResource(R.string.git_hint_connected)
         else -> stringResource(R.string.git_hint_idle)
     }
 
-    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(gray(0))) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 12.dp
         val radius = min(maxWidth * 0.25f, maxHeight * 0.145f).coerceIn(72.dp, 100.dp)
         val centerY = top + 64.dp + radius
-        val statusY = centerY + radius + 22.dp
-        val barY = statusY + 42.dp
+        val statusHeight = with(LocalDensity.current) { 22.sp.toDp() + 4.dp }
+        val detailHeight = with(LocalDensity.current) { 16.sp.toDp() + 4.dp }
+        val statusY = centerY + radius + 9.dp + statusHeight / 2
+        val timerY = statusY + (statusHeight + detailHeight) / 2
+        val detailY = if (connected) timerY + detailHeight else timerY
+        val barY = detailY + detailHeight / 2 + 11.dp
 
         GitGlobe(
             land = land,
@@ -185,11 +198,20 @@ fun GitHomeScreen(
 
         GitHeader(top = top, onOpenSettings = onOpenSettings, onAdd = onAdd)
 
-        CenteredLine(centerY = statusY, height = 26.dp) {
+        CenteredLine(centerY = statusY, height = statusHeight) {
             Text(stateLabel(vpn), fontSize = 17.sp, lineHeight = 22.sp, color = gray(235), maxLines = 1)
         }
-        CenteredLine(centerY = statusY + 21.dp, height = 18.dp) {
-            Text(
+        if (vpn is VpnState.Connected) {
+            CenteredLine(centerY = timerY, height = detailHeight) {
+                Text(
+                    sessionDuration(vpn),
+                    fontSize = 14.sp, lineHeight = 16.sp, color = gray(210), maxLines = 1,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+        CenteredLine(centerY = detailY, height = detailHeight) {
+            if (connected) GitRates(state.traffic) else Text(
                 hint,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
@@ -226,6 +248,22 @@ fun GitHomeScreen(
 }
 
 @Composable
+private fun GitColors.GitRates(traffic: TrafficStats) {
+    val down = formatRate(traffic.downloadBytesPerSecond)
+    val up = formatRate(traffic.uploadBytesPerSecond)
+    val description = "${stringResource(R.string.connect_rate_download)} $down, " +
+        "${stringResource(R.string.connect_rate_upload)} $up"
+    Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        val style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = gray(175), fontFeatureSettings = "tnum")
+        Text("в†“ $down", Modifier.weight(1f), style = style, textAlign = TextAlign.End, maxLines = 1)
+        Text("в†‘ $up", Modifier.weight(1f), style = style, textAlign = TextAlign.Start, maxLines = 1)
+    }
+}
+
+@Composable
 private fun CenteredLine(centerY: Dp, height: Dp, content: @Composable () -> Unit) {
     Box(
         Modifier
@@ -239,7 +277,7 @@ private fun CenteredLine(centerY: Dp, height: Dp, content: @Composable () -> Uni
 // ---------------------------------------------------------------------------------- the header
 
 @Composable
-private fun GitHeader(top: Dp, onOpenSettings: () -> Unit, onAdd: () -> Unit) {
+private fun GitColors.GitHeader(top: Dp, onOpenSettings: () -> Unit, onAdd: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(top = top, start = 20.dp, end = 20.dp).height(48.dp)) {
         Canvas(
             Modifier
@@ -280,7 +318,7 @@ private fun GitHeader(top: Dp, onOpenSettings: () -> Unit, onAdd: () -> Unit) {
                 .clip(CircleShape)
                 .clickable(onClickLabel = stringResource(R.string.action_add), role = Role.Button, onClick = onAdd),
         ) {
-            drawPlus(8.dp.toPx(), Color.White)
+            drawPlus(8.dp.toPx(), gray(255))
         }
     }
 }
@@ -413,7 +451,7 @@ private class DotBuffer(capacity: Int) {
 }
 
 @Composable
-private fun GitGlobe(
+private fun GitColors.GitGlobe(
     land: LandPoints?,
     motion: GitMotion,
     radius: Dp,
@@ -425,7 +463,7 @@ private fun GitGlobe(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val label = remember(caption, density) {
+    val label = remember(caption, density, isLight) {
         caption?.takeIf { it.isNotBlank() }?.let {
             measurer.measure(
                 text = it,
@@ -451,13 +489,16 @@ private fun GitGlobe(
         val power = motion.power.coerceIn(0f, 1f)
         val rotation = motion.rotation.let { if (it.isNaN()) 0f else it }
 
-        // A faint halo of rings, then the dark disc.
-        for (ring in 11 downTo 0) {
-            drawCircle(gray(16 - ring), radius = r + ring * 1.3.dp.toPx(), center = c, style = Stroke(1.5.dp.toPx()))
+        if (isLight) {
+            drawLightGlobe(c, r, rotation, power)
+        } else {
+            for (ring in 11 downTo 0) {
+                drawCircle(gray(16 - ring), radius = r + ring * 1.3.dp.toPx(), center = c, style = Stroke(1.5.dp.toPx()))
+            }
+            drawCircle(gray(7), radius = r, center = c)
         }
-        drawCircle(gray(7), radius = r, center = c)
 
-        if (power > 0.001f) {
+        if (!isLight && power > 0.001f) {
             // A restrained glow at the core: powered, not neon. Under the land, which sits on top.
             for (layer in 7 downTo 1) {
                 val fade = layer / 9f
@@ -476,9 +517,9 @@ private fun GitGlobe(
             drawCircle(gray((12 + 32 * power).toInt()), radius = r * (0.012f + power * 0.008f), center = c)
         }
 
-        if (land != null && buffer != null) drawLand(land, buffer, paint, c, r, rotation)
+        if (land != null && buffer != null) drawLand(this@GitGlobe, land, buffer, paint, c, r, rotation)
 
-        if (power > 0.001f) {
+        if (!isLight && power > 0.001f) {
             val breath = sin(t * 1.7f) * 0.5f + 0.5f
             for (layer in 5 downTo 0) {
                 drawCircle(
@@ -495,12 +536,53 @@ private fun GitGlobe(
         }
 
         val marker = place?.let { markerPosition(it, rotation, c, r) }
-        if (land != null && power > 0.01f) drawTraffic(land, t, power, rotation, c, r, marker)
-        if (marker != null && power > 0.01f) drawMarker(marker, t, power, c, r, label)
+        if (land != null && power > 0.01f) drawTraffic(this@GitGlobe, land, t, power, rotation, c, r, marker)
+        if (marker != null && power > 0.01f) drawMarker(this@GitGlobe, marker, t, power, c, r, label)
     }
 }
 
+private fun DrawScope.drawLightGlobe(c: Offset, r: Float, rotation: Float, power: Float) {
+    val shadow = c + Offset(0f, r * 0.04f)
+    drawCircle(
+        Brush.radialGradient(
+            0.76f to Color(0x30234A7A), 0.88f to Color(0x14234A7A), 1f to Color(0x00234A7A),
+            center = shadow, radius = r * 1.16f,
+        ),
+        radius = r * 1.16f, center = shadow,
+    )
+    drawCircle(
+        Brush.radialGradient(
+            0f to Color.White, 0.48f to Color(0xFFF3F8FF),
+            0.8f to Color(0xFFE0EDFB), 1f to Color(0xFFC1D6EF),
+            center = c - Offset(r * 0.31f, r * 0.36f), radius = r * 1.48f,
+        ),
+        radius = r, center = c,
+    )
+    // Orthographic meridians are half ellipses and rotate with the land dots.
+    val grid = Path()
+    for (i in 0 until 12) {
+        val angle = rotation + i * PI_F / 6f
+        if (cos(angle) <= 0f) continue
+        val x = sin(angle) * r
+        val half = kotlin.math.abs(x)
+        grid.moveTo(c.x, c.y - r)
+        if (half < 0.5f) grid.lineTo(c.x, c.y + r)
+        else grid.arcTo(Rect(c.x - half, c.y - r, c.x + half, c.y + r), -90f, if (x > 0) 180f else -180f, false)
+    }
+    for (i in -2..2) {
+        val angle = i * PI_F / 6f
+        val half = cos(angle) * r
+        val y = c.y + sin(angle) * r
+        grid.moveTo(c.x - half, y)
+        grid.lineTo(c.x + half, y)
+    }
+    drawPath(grid, Color(0x205477A5), style = Stroke(0.38.dp.toPx()))
+    drawCircle(Color(0xFF377CCA).copy(alpha = 0.23f + power * 0.65f),
+        radius = r, center = c, style = Stroke((0.6f + power * 0.6f).dp.toPx()))
+}
+
 private fun DrawScope.drawLand(
+    colors: GitColors,
     land: LandPoints,
     buffer: DotBuffer,
     paint: Paint,
@@ -525,8 +607,16 @@ private fun DrawScope.drawLand(
         for (shade in 0 until DOT_SHADES) {
             val n = buffer.counts[shade]
             if (n == 0) continue
-            val v = (45 + shade / (DOT_SHADES - 1f) * 145).toInt()
-            paint.color = android.graphics.Color.rgb(v, v, v)
+            val depth = shade / (DOT_SHADES - 1f)
+            if (colors.isLight) {
+                paint.strokeWidth = (r / 65f) * (0.25f + 0.75f * depth)
+                paint.color = android.graphics.Color.rgb(
+                    (155 - 132 * depth).toInt(), (181 - 125 * depth).toInt(), (208 - 112 * depth).toInt(),
+                )
+            } else {
+                val v = (45 + depth * 145).toInt()
+                paint.color = android.graphics.Color.rgb(v, v, v)
+            }
             canvas.nativeCanvas.drawPoints(buffer.points[shade], 0, n * 2, paint)
         }
     }
@@ -544,6 +634,7 @@ private fun markerPosition(place: GlobePoint, rotation: Float, c: Offset, r: Flo
  * nothing the tunnel carries, so they carry no addresses either.
  */
 private fun DrawScope.drawTraffic(
+    colors: GitColors,
     land: LandPoints,
     t: Float,
     power: Float,
@@ -564,8 +655,8 @@ private fun DrawScope.drawTraffic(
         val at = trafficPoint(land, slot, lane.toLong(), turnSin, turnCos, c, r) ?: continue
         if (marker != null && (marker - at).getDistance() < 24.dp.toPx()) continue
         val opacity = sqrt(fade)
-        drawCircle(TrafficGlow.copy(alpha = 32f / 255f * opacity), radius = 4.8.dp.toPx(), center = at)
-        drawCircle(Halo.copy(alpha = 245f / 255f * opacity), radius = 1.8.dp.toPx(), center = at)
+        drawCircle(colors.TrafficGlow.copy(alpha = 32f / 255f * opacity), radius = 4.8.dp.toPx(), center = at)
+        drawCircle(colors.Halo.copy(alpha = 245f / 255f * opacity), radius = 1.8.dp.toPx(), center = at)
     }
 }
 
@@ -598,6 +689,7 @@ private fun scramble(value: Long): Long {
 }
 
 private fun DrawScope.drawMarker(
+    colors: GitColors,
     marker: Offset,
     t: Float,
     power: Float,
@@ -606,8 +698,8 @@ private fun DrawScope.drawMarker(
     label: TextLayoutResult?,
 ) {
     val pulse = (sin(t * 2.4f) + 1f) * 0.5f
-    drawCircle(Blue.copy(alpha = 175f / 255f * power), radius = (7.5f + pulse * 5.5f).dp.toPx(), center = marker, style = Stroke(1.dp.toPx()))
-    drawCircle(Blue.copy(alpha = power), radius = (2.8f + 1.7f * power).dp.toPx(), center = marker)
+    drawCircle(colors.Blue.copy(alpha = 175f / 255f * power), radius = (7.5f + pulse * 5.5f).dp.toPx(), center = marker, style = Stroke(1.dp.toPx()))
+    drawCircle(colors.Blue.copy(alpha = power), radius = (2.8f + 1.7f * power).dp.toPx(), center = marker)
     drawCircle(Color.White.copy(alpha = power), radius = (1f + 0.7f * power).dp.toPx(), center = marker)
     if (label == null) return
 
@@ -620,12 +712,12 @@ private fun DrawScope.drawMarker(
     }
     val top = (marker.y - 15.dp.toPx()).coerceIn(c.y - r + 3.dp.toPx(), c.y + r - 22.dp.toPx())
     val edge = if (left > marker.x) left else left + w
-    drawLine(Blue.copy(alpha = 140f / 255f * power), marker, Offset(edge, top + h / 2), 1.dp.toPx())
+    drawLine(colors.Blue.copy(alpha = 140f / 255f * power), marker, Offset(edge, top + h / 2), 1.dp.toPx())
     val corner = CornerRadius(7.dp.toPx())
-    drawRoundRect(CalloutFill.copy(alpha = 230f / 255f * power), topLeft = Offset(left, top), size = Size(w, h), cornerRadius = corner)
+    drawRoundRect(colors.CalloutFill.copy(alpha = 230f / 255f * power), topLeft = Offset(left, top), size = Size(w, h), cornerRadius = corner)
     val inset = 0.4.dp.toPx()
     drawRoundRect(
-        Blue.copy(alpha = 165f / 255f * power),
+        colors.Blue.copy(alpha = 165f / 255f * power),
         topLeft = Offset(left + inset, top + inset),
         size = Size(w - inset * 2, h - inset * 2),
         cornerRadius = corner,
@@ -650,7 +742,7 @@ private fun placeName(name: String, locale: Locale): String {
 // ----------------------------------------------------------------------------- subscriptions bar
 
 @Composable
-private fun SubscriptionsBar(
+private fun GitColors.SubscriptionsBar(
     top: Dp,
     sort: ServerSort,
     pinging: Boolean,
@@ -735,7 +827,7 @@ private fun SubscriptionsBar(
                 .clip(CircleShape)
                 .clickable(onClickLabel = stringResource(R.string.action_add), role = Role.Button, onClick = onAdd),
         ) {
-            drawPlus(6.dp.toPx(), Color.White)
+            drawPlus(6.dp.toPx(), gray(255))
         }
         if (sortOpen) {
             Popup(
@@ -754,7 +846,7 @@ private fun SubscriptionsBar(
 }
 
 @Composable
-private fun SortMenu(current: ServerSort, onPick: (ServerSort) -> Unit) {
+private fun GitColors.SortMenu(current: ServerSort, onPick: (ServerSort) -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier
@@ -770,12 +862,12 @@ private fun SortMenu(current: ServerSort, onPick: (ServerSort) -> Unit) {
                 Modifier
                     .size(170.dp, 37.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (chosen) Color.White else gray(23))
+                    .background(if (chosen) gray(255) else gray(23))
                     .semantics { selected = chosen }
                     .clickable { onPick(mode) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(stringResource(mode.labelRes), fontSize = 12.sp, color = if (chosen) Color.Black else Color.White)
+                Text(stringResource(mode.labelRes), fontSize = 12.sp, color = if (chosen) gray(0) else gray(255))
             }
         }
     }
@@ -784,7 +876,7 @@ private fun SortMenu(current: ServerSort, onPick: (ServerSort) -> Unit) {
 // -------------------------------------------------------------------------------------- the list
 
 @Composable
-private fun GitServerList(
+private fun GitColors.GitServerList(
     state: MainUiState,
     onSelect: (String) -> Unit,
     onPing: (String) -> Unit,
@@ -900,7 +992,7 @@ private fun sortedNodes(nodes: List<ProxyNode>, sort: ServerSort, latencies: Map
     }
 
 @Composable
-private fun GitGroupHeader(
+private fun GitColors.GitGroupHeader(
     group: HomeGroup,
     collapsed: Boolean,
     onToggle: () -> Unit,
@@ -920,7 +1012,7 @@ private fun GitGroupHeader(
             .fillMaxWidth()
             .heightIn(min = 55.dp)
             .clip(shape)
-            .background(gray(27))
+            .background(if (isLight) scheme.groupFill else gray(27))
             .combinedClickable(
                 onClickLabel = stringResource(if (collapsed) R.string.action_expand else R.string.action_collapse),
                 onLongClickLabel = stringResource(R.string.servers_actions),
@@ -1032,11 +1124,11 @@ private fun gitGroupSubtitle(group: HomeGroup): String {
             }
         }
     }
-    return parts.joinToString(" · ")
+    return parts.joinToString(" В· ")
 }
 
 @Composable
-private fun GitServerRow(
+private fun GitColors.GitServerRow(
     node: ProxyNode,
     selected: Boolean,
     latency: LatencyResult?,
@@ -1053,12 +1145,12 @@ private fun GitServerRow(
         Modifier
             .fillMaxWidth()
             .height(50.dp)
-            .background(gray(if (selected) 58 else 13))
+            .background(if (selected) scheme.selected else gray(13))
             .drawBehind {
                 val y = size.height - 0.25.dp.toPx()
                 drawLine(gray(48), Offset(42.dp.toPx(), y), Offset(size.width - 1.dp.toPx(), y), 0.5.dp.toPx())
                 if (selected) {
-                    drawRect(Color.White, size = Size(4.dp.toPx(), size.height))
+                    drawRect(selectionMark, size = Size(4.dp.toPx(), size.height))
                     val inset = 1.5.dp.toPx()
                     drawRect(
                         gray(105),
@@ -1128,7 +1220,7 @@ private fun GitServerRow(
 
 /** The row's right end: the check in progress, the latency, a timeout, or the chosen dot / a chevron. */
 @Composable
-private fun RowEnd(node: ProxyNode, selected: Boolean, latency: LatencyResult?, measuring: Boolean) {
+private fun GitColors.RowEnd(node: ProxyNode, selected: Boolean, latency: LatencyResult?, measuring: Boolean) {
     // The bypass engine dials its own carriers; there is no single endpoint to time.
     val timed = node.protocol != Protocol.OPENFLUX
     when {
@@ -1150,7 +1242,7 @@ private fun RowEnd(node: ProxyNode, selected: Boolean, latency: LatencyResult?, 
         // A QUIC server's UDP probe fails on networks that drop UDP; that is no verdict on the server.
         timed && latency != null && !node.protocol.isQuicBased ->
             Text(stringResource(R.string.git_timeout), fontSize = 10.sp, color = gray(125))
-        selected -> Canvas(Modifier.size(10.dp)) { drawCircle(Color.White, radius = 3.dp.toPx()) }
+        selected -> Canvas(Modifier.size(10.dp)) { drawCircle(selectionMark, radius = 3.dp.toPx()) }
         else -> Canvas(Modifier.size(10.dp)) {
             val w = 1.2.dp.toPx()
             val color = gray(135)
@@ -1162,18 +1254,33 @@ private fun RowEnd(node: ProxyNode, selected: Boolean, latency: LatencyResult?, 
 
 // ----------------------------------------------------------------------------------- constants
 
-private fun gray(value: Int): Color {
-    val v = value.coerceIn(0, 255)
-    return Color(v, v, v)
-}
+// A preview can use either palette independently of the surrounding picker.
+private val LightGit = GitColors(PaletteScheme.GitLight)
+private val DarkGit = GitColors(PaletteScheme.Git)
 
-private val Blue = Color(72, 151, 255)
-private val Glow = Color(235, 242, 255)
-private val NucleusRing = Color(210, 220, 235)
-private val Halo = Color(245, 248, 255)
-private val TrafficGlow = Color(230, 238, 250)
-private val CalloutFill = Color(7, 14, 24)
-private val MarkerText = Color(235, 242, 255)
+private class GitColors(val scheme: PaletteScheme) {
+    val isLight = scheme == PaletteScheme.GitLight
+
+    fun gray(value: Int): Color {
+        val level = value.coerceIn(0, 255)
+        val v = when {
+            !isLight -> level
+            level < 100 -> 255 - level
+            // Keep small captions legible on both white and the selected server's blue fill.
+            else -> ((255 - level) * 0.68f).roundToInt()
+        }
+        return Color(v, v, v)
+    }
+
+    val selectionMark get() = if (isLight) scheme.sand else Color.White
+    val Blue get() = if (isLight) scheme.sand else Color(72, 151, 255)
+    val Glow get() = if (isLight) Blue else Color(235, 242, 255)
+    val NucleusRing get() = if (isLight) Blue else Color(210, 220, 235)
+    val Halo get() = if (isLight) Color(18, 50, 93) else Color(245, 248, 255)
+    val TrafficGlow get() = if (isLight) Blue else Color(230, 238, 250)
+    val CalloutFill get() = if (isLight) Color.White else Color(7, 14, 24)
+    val MarkerText get() = if (isLight) scheme.sandLight else Color(235, 242, 255)
+}
 
 private const val DOT_SHADES = 12
 private val PI_F = PI.toFloat()

@@ -2,6 +2,7 @@ package com.mydrop.vpn.ui
 
 import com.mydrop.vpn.ui.components.VpnDisclosureDialog
 import com.mydrop.vpn.core.model.StorePolicy
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -32,6 +33,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.mydrop.vpn.ui.screens.design.DesignPickerScreen
+import com.mydrop.vpn.ui.theme.AvacaPalette
+import com.mydrop.vpn.ui.theme.PaletteScheme
 import com.mydrop.vpn.ui.screens.home.GitHomeScreen
 import com.mydrop.vpn.core.model.AppDesign
 import com.mydrop.vpn.ui.components.ImportConfirmDialog
@@ -66,7 +69,7 @@ object Routes {
  * One screen and the pages behind it.
  *
  * There are no tabs: [HomeScreen] is the tunnel and the servers together, and everything else is
- * a page that slides in over it and slides back out — settings from the gear, the journal and the
+ * a page that slides in over it and slides back out вЂ” settings from the gear, the journal and the
  * per-app list from settings, the scanner from the add sheet.
  */
 @Composable
@@ -83,6 +86,13 @@ fun MyDropApp(viewModel: MainViewModel) {
     }
 
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
+    var previewDesign by rememberSaveable { mutableStateOf(false) }
+    val pickingDesign = !state.settings.designChosen || previewDesign
+    // The Avaca preview uses the same palette as its real home screen. Git supplies
+    // its own colours locally, so both pages stay correct even halfway through a swipe.
+    val palette = if (pickingDesign) PaletteScheme.Avaca
+        else state.settings.appDesign.palette(state.settings.themeMode)
+    LaunchedEffect(palette) { AvacaPalette.use(palette) }
     var disclosing by rememberSaveable { mutableStateOf(false) }
     // The Play build asks first, once: what the VPN does and what leaves the phone.
     val toggleConnection: () -> Unit = {
@@ -163,6 +173,7 @@ fun MyDropApp(viewModel: MainViewModel) {
                     onRemoveDns = viewModel::removeDns,
                     onUpdate = viewModel::updateSettings,
                     onRoutingModeChange = viewModel::setRoutingMode,
+                    onPreviewDesign = { previewDesign = true },
                     onBack = { navController.popBackStack() },
                     onOpenLogs = { navController.navigate(Routes.LOGS) },
                     onOpenSplitTunnel = { navController.navigate(Routes.SPLIT_TUNNEL) },
@@ -288,9 +299,17 @@ fun MyDropApp(viewModel: MainViewModel) {
     }
 
     // The first launch opens on the choice of design; once it is made, it is not asked again.
-    if (!state.settings.designChosen) {
+    if (pickingDesign) {
+        BackHandler(enabled = previewDesign) {
+            previewDesign = false
+        }
         DesignPickerScreen(
-            onChoose = { design -> viewModel.updateSettings { it.copy(appDesign = design, designChosen = true) } },
+            initialDesign = state.settings.appDesign,
+            initialMode = state.settings.themeMode,
+            onChoose = { design, mode ->
+                viewModel.updateSettings { it.copy(appDesign = design, themeMode = mode, designChosen = true) }
+                previewDesign = false
+            },
         )
     }
 

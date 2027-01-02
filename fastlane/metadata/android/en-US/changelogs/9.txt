@@ -1,0 +1,1 @@
+Git now has a light theme. Preview both themes in Settings → Appearance. Connection time and download and upload speeds appear below the globe. Changing the system clock no longer affects the timer. Old speeds clear as soon as the VPN core restarts.

@@ -1,5 +1,8 @@
 package com.mydrop.vpn.ui.screens.design
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,52 +31,116 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.mydrop.vpn.core.model.AppDesign
 import com.mydrop.vpn.core.model.LatencyResult
 import com.mydrop.vpn.core.model.ProxyNode
 import com.mydrop.vpn.core.model.ProxySettings
 import com.mydrop.vpn.core.model.Subscription
+import com.mydrop.vpn.core.model.ThemeMode
+import com.mydrop.vpn.core.model.TrafficStats
 import com.mydrop.vpn.core.model.VpnState
 import com.mydrop.vpn.shared.R
 import com.mydrop.vpn.ui.MainUiState
-import com.mydrop.vpn.ui.palette
 import com.mydrop.vpn.ui.screens.home.GitHomeScreen
 import com.mydrop.vpn.ui.screens.home.HomeScreen
-import com.mydrop.vpn.ui.theme.AvacaPalette
+import com.mydrop.vpn.ui.theme.PaletteScheme
 import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/**
- * Shown once, on the first launch: the two designs a swipe apart, each drawn live by its own main
- * screen over a sample subscription. The screen takes the palette of the design in front, so the
- * choice is seen whole. Settings → Appearance changes it later.
- */
+/** The frame follows the swipe, independently of the automatic Git theme preview. */
 @Composable
-fun DesignPickerScreen(onChoose: (AppDesign) -> Unit, modifier: Modifier = Modifier) {
+fun DesignPickerScreen(
+    onChoose: (AppDesign, ThemeMode) -> Unit,
+    initialDesign: AppDesign,
+    initialMode: ThemeMode,
+    modifier: Modifier = Modifier,
+) {
     val designs = AppDesign.entries
-    val pager = rememberPagerState { designs.size }
+    val pager = rememberPagerState(initialPage = initialDesign.ordinal) { designs.size }
     val current = designs[pager.currentPage]
-    LaunchedEffect(current) { AvacaPalette.use(current.palette()) }
+    val gitFraction = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+    val avaca = PaletteScheme.Avaca
+    val git = PaletteScheme.Git
+    val background = lerp(avaca.graphite, git.graphite, gitFraction)
+    val accent = lerp(avaca.sand, git.sand, gitFraction)
+    val foreground = lerp(avaca.text, git.text, gitFraction)
+    var mode by remember { mutableStateOf(initialMode) }
+    val layer = rememberGraphicsLayer()
+    val reveal = remember { Animatable(1f) }
+    var previous by remember { mutableStateOf<ImageBitmap?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(current, pager.isScrollInProgress, lifecycle) {
+        previous = null
+        if (current != AppDesign.Git || pager.isScrollInProgress) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                while (true) {
+                    delay(2_000)
+                    // Keep the outgoing frame only for the duration of the circular reveal.
+                    val frame = layer.toImageBitmap()
+                    reveal.snapTo(0f)
+                    previous = frame
+                    mode = if (mode == ThemeMode.Light) ThemeMode.Dark else ThemeMode.Light
+                    launch {
+                        reveal.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+                        previous = null
+                    }
+                }
+            } finally {
+                previous = null
+            }
+        }
+    }
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0]
     val sample = remember(locale) { sampleState(locale) }
     val screenWidth = configuration.screenWidthDp.dp
     val screenHeight = configuration.screenHeightDp.dp
 
+    val transition = Modifier.drawWithContent {
+        layer.record { this@drawWithContent.drawContent() }
+        drawLayer(layer)
+        previous?.let { frame ->
+            val origin = Offset(size.width / 2f, size.height * 0.32f)
+            val radius = (Offset(size.width, size.height) - origin).getDistance() * reveal.value
+            val circle = Path().apply { addOval(Rect(origin, radius)) }
+            clipPath(circle, ClipOp.Difference) { drawImage(frame) }
+        }
+    }
+
     Column(
         modifier
             .fillMaxSize()
-            .background(AvacaPalette.Graphite)
+            .background(background)
             // Over the app, not beside it: taps stop here instead of reaching the screen below.
             .pointerInput(Unit) { detectTapGestures { } }
             .windowInsetsPadding(WindowInsets.systemBars),
@@ -83,13 +150,13 @@ fun DesignPickerScreen(onChoose: (AppDesign) -> Unit, modifier: Modifier = Modif
         Text(
             stringResource(R.string.design_picker_title),
             style = MaterialTheme.typography.headlineSmall,
-            color = AvacaPalette.Text,
+            color = foreground,
         )
         Spacer(Modifier.height(6.dp))
         Text(
             stringResource(R.string.design_picker_hint),
             style = MaterialTheme.typography.bodyMedium,
-            color = AvacaPalette.TextMuted,
+            color = lerp(avaca.textMuted, git.textMuted, gitFraction),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 32.dp),
         )
@@ -98,7 +165,7 @@ fun DesignPickerScreen(onChoose: (AppDesign) -> Unit, modifier: Modifier = Modif
             val scale = minOf(maxHeight / screenHeight, maxWidth * 0.8f / screenWidth)
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    DesignPreview(designs[page], sample, screenWidth, screenHeight, scale)
+                    DesignPreview(designs[page], sample, screenWidth, screenHeight, scale, mode, transition)
                 }
             }
         }
@@ -109,27 +176,28 @@ fun DesignPickerScreen(onChoose: (AppDesign) -> Unit, modifier: Modifier = Modif
                     Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (index == pager.currentPage) AvacaPalette.Sand else AvacaPalette.Well),
+                        .background(if (index == pager.currentPage) accent else lerp(avaca.well, git.well, gitFraction)),
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(stringResource(current.labelRes), style = MaterialTheme.typography.titleMedium, color = AvacaPalette.Text)
+        // Keep the footer height constant and fade the name with the swipe.
         Text(
-            stringResource(if (current == AppDesign.Git) R.string.design_git_caption else R.string.design_avaca_caption),
-            style = MaterialTheme.typography.bodySmall,
-            color = AvacaPalette.TextMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 32.dp),
+            stringResource(current.labelRes),
+            style = MaterialTheme.typography.titleMedium,
+            color = foreground,
+            modifier = Modifier.graphicsLayer {
+                alpha = (1f - 2f * abs(pager.currentPageOffsetFraction)).coerceIn(0f, 1f)
+            },
         )
         Spacer(Modifier.height(16.dp))
         Button(
-            onClick = { onChoose(current) },
+            onClick = { onChoose(current, if (current == AppDesign.Git) mode else initialMode) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(52.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = AvacaPalette.Sand,
-                contentColor = AvacaPalette.Graphite,
+                containerColor = accent,
+                contentColor = background,
             ),
         ) {
             Text(
@@ -143,13 +211,22 @@ fun DesignPickerScreen(onChoose: (AppDesign) -> Unit, modifier: Modifier = Modif
 
 /** The design's own main screen at full size, scaled down into a phone-shaped frame. */
 @Composable
-private fun DesignPreview(design: AppDesign, sample: MainUiState, width: Dp, height: Dp, scale: Float) {
+private fun DesignPreview(
+    design: AppDesign,
+    sample: MainUiState,
+    width: Dp,
+    height: Dp,
+    scale: Float,
+    mode: ThemeMode,
+    transition: Modifier,
+) {
     val shape = RoundedCornerShape(26.dp)
     Box(
         Modifier
             .size(width * scale, height * scale)
             .clip(shape)
-            .border(1.dp, AvacaPalette.Outline, shape),
+            .border(1.dp, if (design == AppDesign.Avaca) PaletteScheme.Avaca.outline else PaletteScheme.Git.outline, shape)
+            .then(if (design == AppDesign.Git) transition else Modifier),
     ) {
         Box(
             Modifier
@@ -176,6 +253,7 @@ private fun DesignPreview(design: AppDesign, sample: MainUiState, width: Dp, hei
                     onOpenSettings = {},
                 )
                 AppDesign.Git -> GitHomeScreen(
+                    light = mode == ThemeMode.Light,
                     state = sample,
                     onToggleConnection = {},
                     onSelect = {},
@@ -223,7 +301,8 @@ private fun sampleState(locale: Locale): MainUiState {
         ),
         selectedNode = nodes.first(),
         latencies = latencies.associate { (code, ms) -> "sample-$code" to LatencyResult("sample-$code", ms, 0L) },
-        vpnState = VpnState.Connected(nodes.first().id, System.currentTimeMillis()),
+        vpnState = VpnState.Connected(nodes.first().id, android.os.SystemClock.elapsedRealtime()),
+        traffic = TrafficStats(downloadBytesPerSecond = 2_621_440, uploadBytesPerSecond = 196_608),
         tunnelIsSimulated = false,
     )
 }
