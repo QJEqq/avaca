@@ -49,7 +49,7 @@ class SimulatedTunnelController(
                 delay(Random.nextLong(350, 700))
             }
 
-            _state.value = VpnState.Connected(node.id, System.currentTimeMillis())
+            _state.value = VpnState.Connected(node.id, android.os.SystemClock.elapsedRealtime())
             logs.info(R.string.log_tunnel_up, node.name)
             pumpTraffic()
         }

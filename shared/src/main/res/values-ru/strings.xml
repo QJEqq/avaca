@@ -508,11 +508,10 @@
     <string name="design_picker_title">Выберите дизайн</string>
     <string name="design_picker_hint">Листайте, чтобы сравнить. Поменять можно в Настройках → Оформление.</string>
     <string name="design_picker_choose">Выбрать %1$s</string>
-    <string name="design_avaca_caption">Графит и песочный, планета из контуров материков</string>
-    <string name="design_git_caption">Чёрный фон, планета из точек, синий маркер</string>
+    <string name="settings_preview_design">Посмотреть варианты дизайна</string>
     <string name="settings_design">Дизайн</string>
+    <string name="settings_git_theme">Тема Git</string>
     <string name="git_tagline">PRIVATE CONNECTION</string>
-    <string name="git_hint_connected">Соединение защищено</string>
     <string name="git_hint_idle">Коснитесь планеты, чтобы подключиться</string>
     <string name="git_hint_add">Коснитесь планеты, чтобы добавить подписку</string>
     <string name="git_subscriptions">ПОДПИСКИ</string>

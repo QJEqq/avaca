@@ -23,6 +23,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mydrop.vpn.core.model.AppLanguage
@@ -73,25 +74,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
-        // Light icons on the bars in every system mode: the app is always dark, and the default
-        // follows the system — on a phone in light mode that put dark icons on the night sky.
+        val settings = (application as MyDropApplication).container.settings.value
+        AvacaPalette.use(settings.appDesign.palette(settings.themeMode))
+        val transparent = android.graphics.Color.TRANSPARENT
+        val bars = if (AvacaPalette.isLight) SystemBarStyle.light(transparent, transparent)
+            else SystemBarStyle.dark(transparent)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = bars,
+            navigationBarStyle = bars,
         )
         super.onCreate(savedInstanceState)
-        builtWithLanguage = (application as MyDropApplication).container.settings.value.language
+        builtWithLanguage = settings.language
 
         handleIntent(intent)
         requestNotificationPermissionIfNeeded()
         askToIgnoreBatteryOptimisationsOnce()
 
-        // Before the first frame, so a Git install never flashes graphite on start.
-        AvacaPalette.use((application as MyDropApplication).container.settings.value.appDesign.palette())
-
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            LaunchedEffect(state.settings.appDesign) { AvacaPalette.use(state.settings.appDesign.palette()) }
+            LaunchedEffect(AvacaPalette.isLight) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = AvacaPalette.isLight
+                    isAppearanceLightNavigationBars = AvacaPalette.isLight
+                }
+            }
 
             // The system VPN consent dialog can only be launched from an Activity, so the
             // ViewModel hands the intent up and the answer is routed back to it.

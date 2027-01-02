@@ -502,6 +502,18 @@ private fun RingButton(vpn: VpnState, onClick: () -> Unit, modifier: Modifier = 
 }
 
 @Composable
+internal fun sessionDuration(vpn: VpnState.Connected): String {
+    fun elapsedNow() = vpn.durationMillis(android.os.SystemClock.elapsedRealtime())
+    val elapsed by produceState(elapsedNow(), vpn.connectedAtElapsedMillis) {
+        while (true) {
+            value = elapsedNow()
+            delay(1_000L - value % 1_000L)
+        }
+    }
+    return formatDuration(elapsed)
+}
+
+@Composable
 internal fun stateLabel(vpn: VpnState): String = when (vpn) {
     VpnState.Disconnected -> stringResource(R.string.home_state_not_connected)
     is VpnState.Connecting -> stringResource(R.string.home_state_connecting)
@@ -604,13 +616,6 @@ private fun ConnectedBar(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val since = (vpn as? VpnState.Connected)?.connectedAtEpochMillis
-    val now by produceState(System.currentTimeMillis(), since) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
     val down = formatRate(traffic.downloadBytesPerSecond).toString()
     val up = formatRate(traffic.uploadBytesPerSecond).toString()
     val speeds = stringResource(R.string.connect_rate_download) + " " + down + ", " +
@@ -631,9 +636,9 @@ private fun ConnectedBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (since != null) {
+                if (vpn is VpnState.Connected) {
                     Text(
-                        text = " · " + formatDuration(now - since),
+                        text = " · " + sessionDuration(vpn),
                         style = MaterialTheme.typography.labelLarge,
                         color = AvacaPalette.TextMuted,
                         maxLines = 1,

@@ -510,11 +510,10 @@
     <string name="design_picker_title">Choose a design</string>
     <string name="design_picker_hint">Swipe to compare. You can change it later in Settings → Appearance.</string>
     <string name="design_picker_choose">Use %1$s</string>
-    <string name="design_avaca_caption">Graphite and sand, a planet drawn in coastlines</string>
-    <string name="design_git_caption">Black, a planet of dots, a blue marker</string>
+    <string name="settings_preview_design">Preview designs</string>
     <string name="settings_design">Design</string>
+    <string name="settings_git_theme">Git theme</string>
     <string name="git_tagline">PRIVATE CONNECTION</string>
-    <string name="git_hint_connected">Connection protected</string>
     <string name="git_hint_idle">Tap the planet to connect</string>
     <string name="git_hint_add">Tap the planet to add a subscription</string>
     <string name="git_subscriptions">SUBSCRIPTIONS</string>

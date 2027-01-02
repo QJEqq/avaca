@@ -22,8 +22,12 @@ sealed interface VpnState {
 
     data class Connected(
         val nodeId: String,
-        val connectedAtEpochMillis: Long,
-    ) : VpnState
+        /** SystemClock.elapsedRealtime() at the start of this session, including device sleep. */
+        val connectedAtElapsedMillis: Long,
+    ) : VpnState {
+        fun durationMillis(nowElapsedMillis: Long): Long =
+            (nowElapsedMillis - connectedAtElapsedMillis).coerceAtLeast(0)
+    }
 
     data object Disconnecting : VpnState
 
@@ -52,6 +56,8 @@ data class TrafficStats(
     val downloadBytesPerSecond: Long = 0,
     val activeConnections: Int = 0,
 ) {
+    fun withoutRates(): TrafficStats = copy(uploadBytesPerSecond = 0, downloadBytesPerSecond = 0)
+
     companion object {
         val Zero = TrafficStats()
     }
